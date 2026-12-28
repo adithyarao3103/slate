@@ -655,6 +655,11 @@ function render(focus) {
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('#dlg').open) palette(); return; }
   if (e.key === '/' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) && !$('#dlg').open) { e.preventDefault(); palette(); } });
+// a fresh random path for each background blob on every visit
+document.querySelectorAll('#amb i').forEach(b => {
+  const pick = (lo, hi) => (lo + Math.random() * (hi - lo)).toFixed(3);
+  for (const [k, v] of [['--k1', pick(.36, .58)], ['--k2', pick(.24, .44)], ['--k3', pick(1.2, 2.3)], ['--k4', pick(.2, .36)], ['--d', -pick(0, 200) + 's']]) b.style.setProperty(k, v);
+});
 applyLook();
 render();
 idle();

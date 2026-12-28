@@ -14,13 +14,18 @@ a{color:inherit;text-decoration:none}h1,h2,p{margin:0}svg{display:block;flex:non
 @property --g1{syntax:"<color>";inherits:true;initial-value:#17606a}
 @property --g2{syntax:"<color>";inherits:true;initial-value:#0f2236}
 :root{transition:--g1 1s,--g2 1s}
-/* two large blobs circling each other; --swirl is the time for one full turn */
+/* two large blobs wandering. Four separate motions overlap, each with its own length (--k1 to --k4, picked at random
+   by app.js on every visit), so the path does not visibly repeat. --swirl sets the overall speed. */
 #amb{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--bg)}
-#amb i{position:absolute;left:50%;top:50%;width:100vmax;height:100vmax;margin:-50vmax;border-radius:50%;opacity:var(--glow);will-change:transform;animation:orbit var(--swirl,30s) linear infinite}
-#amb i:nth-child(1){--r:36vmax;background:radial-gradient(closest-side,var(--g1),color-mix(in oklab,var(--g1) 62%,transparent) 38%,color-mix(in oklab,var(--g1) 18%,transparent) 72%,transparent)}
-#amb i:nth-child(2){--r:-36vmax;background:radial-gradient(closest-side,var(--g2),color-mix(in oklab,var(--g2) 62%,transparent) 38%,color-mix(in oklab,var(--g2) 18%,transparent) 72%,transparent)}
+#amb i{position:absolute;left:50%;top:50%;width:100vmax;height:100vmax;margin:-50vmax;border-radius:50%;opacity:var(--glow);will-change:transform,translate,rotate,scale;
+  animation:sway calc(var(--swirl,30s)*var(--k1,.45)) cubic-bezier(.37,0,.63,1) var(--d,0s) infinite alternate,rise calc(var(--swirl,30s)*var(--k2,.33)) cubic-bezier(.37,0,.63,1) var(--d,0s) infinite alternate,turn calc(var(--swirl,30s)*var(--k3,1.7)) linear var(--d,0s) infinite var(--way,normal),swell calc(var(--swirl,30s)*var(--k4,.27)) ease-in-out var(--d,0s) infinite alternate}
+#amb i:nth-child(1){--side:1;background:radial-gradient(closest-side,var(--g1),color-mix(in oklab,var(--g1) 62%,transparent) 38%,color-mix(in oklab,var(--g1) 18%,transparent) 72%,transparent)}
+#amb i:nth-child(2){--side:-1;--way:reverse;background:radial-gradient(closest-side,var(--g2),color-mix(in oklab,var(--g2) 62%,transparent) 38%,color-mix(in oklab,var(--g2) 18%,transparent) 72%,transparent)}
 #amb i:nth-child(3){display:none}
-@keyframes orbit{from{transform:scale(1.15,.8) rotate(0deg) translateX(var(--r)) rotate(0deg)}to{transform:scale(1.15,.8) rotate(360deg) translateX(var(--r)) rotate(-360deg)}}
+@keyframes sway{from{transform:translateX(calc(var(--side)*25vmax))}to{transform:translateX(calc(var(--side)*-17vmax))}}
+@keyframes rise{from{translate:-17vmax -7vmax}to{translate:17vmax 7vmax}}
+@keyframes turn{to{rotate:360deg}}
+@keyframes swell{from{scale:.78}to{scale:1.22}}
 
 /* sidebar */
 nav{position:sticky;top:0;height:100vh;height:100dvh;padding:1rem .75rem calc(var(--barh) + .75rem);background:var(--side);display:flex;flex-direction:column;gap:2px;overflow-y:auto;scrollbar-width:none}
