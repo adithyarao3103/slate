@@ -94,7 +94,7 @@ const DRAW = [
   // two graphs glued along one line
   (a, b) => `<path d="M58 22 16 34v36l42 10z" fill="${a}"/><path d="M58 22 92 51 58 80z" fill="${b}"/>` + seg([58, 12], [58, 90], a, 2.5) + [[16, 34], [16, 70], [92, 51]].map(p => dotAt(p, 4.5, b)).join('') + [[58, 22], [58, 80]].map(p => dotAt(p, 4.5, a)).join(''),
   // pentagon loop with outer legs
-  (a, b) => range(7).map(k => `<polygon points="${pts(ring(5, 30 - k * 4, 50, 52, -90 + k * 9))}" stroke="${k ? a : b}" stroke-width="${k ? 1.3 : 3}"/>`).join('') + ring(5, 30, 50, 52).map((p, k) => seg(p, ring(5, 60, 50, 52)[k], b, 3) + dotAt(p, 3.6, a)).join(''),
+  (a, b) => range(7).map(k => `<polygon points="${pts(ring(5, 30 - k * 4, 50, 52, -90 + k * 9))}" stroke="${k ? a : b}" stroke-width="${k ? 1.3 : 3}"/>`).join('') + ring(5, 30, 50, 52).map((p, k) => seg(p, ring(5, 47, 50, 52)[k], b, 3) + dotAt(p, 3.6, a)).join(''),
   // a tower of spins
   (a, b) => range(8).map(k => `<path d="M${6 + k * 5.500} 86a${44 - k * 5.500} ${44 - k * 5.500} 0 0 1 ${88 - k * 11} 0" stroke="${k % 2 ? b : a}" stroke-width="3.600"/>`).join('') + dotAt([50, 24], 7, b),
   // lines sweeping out a curve
@@ -108,7 +108,7 @@ const DRAW = [
   // geodesics in a hyperbolic disk
   (a, b) => { const out = []; for (let j = 0; j < 3; j++) for (let k = 0; k < 6 * (j + 1); k++) { const n = 6 * (j + 1), th = 2 * Math.PI * k / n + j * .26, w = 1.25 * Math.PI / n / 1.25, P = [th - w, th + w].map(t => [50 + 42 * Math.cos(t), 50 + 42 * Math.sin(t)]), r = 42 * Math.tan(w); out.push(`<path d="M${pts([P[0]])}A${f1(r)} ${f1(r)} 0 0 0 ${pts([P[1]])}" stroke="${j === 1 ? b : a}" stroke-width="${2.200 - j * .6}"/>`); } return `<circle cx="50" cy="50" r="42" stroke="${b}" stroke-width="2.500"/>` + out.join(''); },
   // waves from four points
-  (a, b) => [[28, 28], [72, 28], [28, 72], [72, 72]].map((p, j) => range(6).map(k => `<circle cx="${p[0]}" cy="${p[1]}" r="${5 + k * 7}" stroke="${j % 3 ? a : b}" stroke-width="1.200"/>`).join('') + dotAt(p, 3.400, j % 3 ? a : b)).join(''),
+  (a, b) => [[28, 28], [72, 28], [28, 72], [72, 72]].map((p, j) => range(6).map(k => `<circle cx="${p[0]}" cy="${p[1]}" r="${4 + k * 5.4}" stroke="${j % 3 ? a : b}" stroke-width="1.200"/>`).join('') + dotAt(p, 3.400, j % 3 ? a : b)).join(''),
   // a branching network
   (a, b) => { let o = ''; for (let l = 0; l < 5; l++) { const n = 2 ** l, y = 14 + l * 18; for (let k = 0; k < n; k++) { const x = 100 * (k + .5) / n; if (l < 4) for (const s of [0, 1]) o += seg([x, y], [100 * (2 * k + s + .5) / (2 * n), y + 18], a, 1.700); o += dotAt([x, y], f1(6 - l), l % 2 ? a : b); } } return o; }];
 function coverNo(id) {
@@ -121,14 +121,14 @@ const inks = id => { const n = coverNo(id); return INKS[(n + 3 * Math.floor(n / 
 let glassNo = 0;
 function cover(id, cls = '') {
   const n = coverNo(id) % 10, [, , , deep, light] = inks(id), k = 'g' + ++glassNo, thumb = cls.includes('th'), s = h('span.cover', { class: cls, style: `--light:${light};--deep:${deep}`, 'aria-hidden': 'true' });
-  const line = thumb ? 1.15 : .5, dot = thumb ? 1 : .68;   // small covers need heavier lines to stay readable
+  const line = thumb ? 1.15 : .42, dot = thumb ? 1 : .68;   // small covers need heavier lines to stay readable
   const art = DRAW[n]('A', 'B')
     .replace(/stroke-width="([\d.]+)"/g, (_, w) => `stroke-width="${Math.max(thumb ? 1.6 : .55, w * line).toFixed(2)}"`)
     .replace(/(<circle[^>]*? r=")([\d.]+)("[^>]*? fill=)/g, (_, x, r, y) => x + (r * dot).toFixed(2) + y)
     .replace(/fill="([AB])"\/?>/g, (m, c, at, all) => all.lastIndexOf('<path', at) > all.lastIndexOf('<circle', at) ? `style="fill:var(--c${c});fill-opacity:.16;stroke:var(--c${c})" stroke-width="${thumb ? 2 : .8}"/>` : `style="fill:var(--c${c})"/>`)
     .replace(/fill="([AB])" opacity/g, `style="fill:var(--c$1);fill-opacity:.2;stroke:var(--c$1)" stroke-width="${thumb ? 2 : .8}" opacity`)
     .replace(/stroke="([AB])"/g, 'style="stroke:var(--c$1)"');
-  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><radialGradient id="${k}" gradientUnits="userSpaceOnUse" cx="${20 + n * 7}" cy="104" r="105"><stop offset="0" stop-color="${light}" stop-opacity=".5"/><stop offset=".45" stop-color="${light}" stop-opacity=".17"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></radialGradient></defs><rect class="tint" width="100" height="100" fill="url(#${k})"/><g transform="translate(50 50) scale(${thumb ? .86 : .78}) translate(-50 -50)">${art}</g></svg>`;
+  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><radialGradient id="${k}" gradientUnits="userSpaceOnUse" cx="50" cy="112" r="112"><stop offset="0" stop-color="${light}" stop-opacity=".5"/><stop offset=".45" stop-color="${light}" stop-opacity=".17"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></radialGradient></defs><rect class="tint" width="100" height="100" fill="url(#${k})"/><g transform="translate(50 50) scale(${thumb ? .86 : .78}) translate(-50 -50)">${art}</g></svg>`;
   return s;
 }
 const emblem = id => cover(id, 'th');
@@ -204,7 +204,7 @@ function toast(text, action, fn) {
 
 // ---------- navigation ----------
 /* The look is one record called "look", so it syncs like everything else. An empty value means "use the default". */
-const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', nobar: false, css: '' };
+const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', nobar: false, css: '' };
 const look = () => Object.fromEntries(Object.entries(LOOK).map(([k, v]) => [k, R.look?.[k] ?? (k === 'mode' && LS.get('theme') || v)]));
 const safeMode = new URLSearchParams(location.search).has('safe');   // add ?safe to the address to open the app without your own CSS
 const hexOk = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : null;
@@ -222,10 +222,11 @@ function applyLook() {
   const font = { system: 'system-ui,sans-serif', serif: '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif', mono: 'ui-monospace,"Cascadia Code",Menlo,Consolas,monospace' }[l.font];
   if (font) css.push(`body{font-family:${font}}`);
   if (l.bg === 'plain') css.push('#amb i{display:none}');
+  css.push(`:root{--swirl:${(3000 / num(l.speed, 25, 400)).toFixed(1)}s}`);
   if (l.still) css.push('#amb i{animation:none}');
   if (l.nobar) css.push('#bar{display:none!important}:root{--barh:0rem!important}');
-  if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.row,.chip,.btn,.find,nav a,nav button,dialog,select,input,.tile.first .pict{border-radius:0!important}');
-  if (l.corners === 'round') css.push('.cover{border-radius:20px}.cover.th{border-radius:10px!important}.panel,.nextup{border-radius:24px}.row{border-radius:16px}.chip,nav a,nav button{border-radius:99px}dialog{border-radius:28px}');
+  if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.hero,.facts,.row,.chip,.btn,.find,nav a,nav button,dialog,select,input,.tile.first .pict{border-radius:0!important}');
+  if (l.corners === 'round') css.push('.cover{border-radius:20px}.cover.th{border-radius:10px!important}.panel,.nextup,.hero,.facts{border-radius:28px}.row{border-radius:16px}.chip,nav a,nav button{border-radius:99px}dialog{border-radius:28px}');
   const b = hexOk(l.button);
   if (b) { const [x, y, z] = [1, 3, 5].map(n => parseInt(b.slice(n, n + 2), 16)); css.push(`:root,:root[data-theme=light]{--on:${b};--on-ink:${x * .299 + y * .587 + z * .114 > 150 ? '#141217' : '#fff'}}`); }
   const st = styleTag('look-css'), mine = styleTag('my-css'), text = safeMode ? '' : l.css;
@@ -236,13 +237,13 @@ matchMedia('(prefers-color-scheme:dark)').addEventListener('change', applyLook);
 function drawNav() {
   const cur = location.hash || '#now', curSec = cur.startsWith('#i/') ? '#s/' + R[cur.slice(3)]?.sec : cur, open = $('#nav').classList.contains('open');
   const link = (href, ic, name, n) => h('a', { href, 'aria-current': curSec === href ? 'page' : null, onclick: () => menu(false) }, icon(ic, 19), h('span.name', {}, name), n ? h('span.n', {}, n) : null);
-  const secs = sections(), recent = all('item', i => alive(i.sec) && R[i.sec].kind === 'project' && i.status === 'active').sort((a, b) => (b.touched || 0) - (a.touched || 0)).slice(0, 7);
+  const secs = sections(), recent = all('item', i => alive(i.sec) && R[i.sec].kind === 'project' && i.status === 'active').sort((a, b) => (b.touched || 0) - (a.touched || 0)).slice(0, 5);
   $('#nav').replaceChildren(
     h('div.brand', {}, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), 'Slate'),
     link('#now', 'now', 'Home'),
     ...secs.map(s => link('#s/' + s.id, s.kind, s.name, items(s.id).filter(i => !['done', 'paused', 'read'].includes(i.status)).length)),
     h('button', { onclick: () => sectionDialog() }, icon('plus', 19), 'New section'),
-    recent.length ? h('div.recent', {}, h('p', {}, 'Recent'), recent.map(i => h('a', { href: '#i/' + i.id, class: 'mini', 'aria-current': cur === '#i/' + i.id ? 'page' : null, onclick: () => menu(false) }, emblem(i.id), h('span.name', {}, i.title)))) : '',
+    recent.length ? h('div.recent', {}, h('p', {}, 'Recent'), recent.map(i => h('a', { href: '#i/' + i.id, class: 'mini', style: `--light:${inks(i.id)[4]};--deep:${inks(i.id)[3]}`, 'aria-current': cur === '#i/' + i.id ? 'page' : null, onclick: () => menu(false) }, h('span.pip'), h('span.name', {}, i.title)))) : '',
     h('div.low', {}, link('#settings', 'gear', 'Settings'),
       h('button', { id: 'sync', onclick: syncDialog })));
   $('#tabs').replaceChildren(...[['#now', 'now', 'Home'], ...secs.slice(0, 2).map(s => ['#s/' + s.id, s.kind, s.name.length > 10 ? s.name.split(' ')[0] : s.name])].map(([href, ic, name]) =>
@@ -296,7 +297,8 @@ function drawBar() {
   const l = look(), one = l.bg === 'color' && hexOk(l.color), glow = one ? [one, '', '', one] : page ? inks(page) : INKS[7];
   root.setProperty('--g1', glow[3]); root.setProperty('--g2', ['#f1b52f', '#e8e2d6', '#c8b7ff'].includes(glow[0]) ? glow[3] : glow[0]); // pale covers would wash out the text root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
   const i = id && R[id];
-  bar.hidden = location.hash.startsWith('#i/');   // a project page has its own Done button
+  bar.hidden = !location.hash.startsWith('#s/');   // Home and project pages show the next step themselves
+  if (bar.hidden) return bar.replaceChildren();
   bar.replaceChildren(
     h('div.what', {}, id ? [emblem(id), h('div', {}, h('p.t1', {}, rich(i.next)), h('a.t2', { href: '#i/' + id }, rich(i.title)))]
       : h('div', {}, h('p.t1', {}, 'No next step to show'), h('p.t2', {}, 'Write one on a project and it appears here'))),
@@ -310,10 +312,10 @@ const about = i => i.wait ? 'Waiting on ' + i.wait : i.next || i.authors || i.st
 function row(i, sub, side) {
   sub ??= about(i);
   side ??= showDue(i) ? dueTag(i) : ago(i.touched || i.m);
-  return h('li.row', { class: (Array.isArray(side) ? 'act' : '') + (current() === i.id ? ' cur' : '') }, h('span.pict', {}, emblem(i.id)), h('div.t', {}, h('a', { href: '#i/' + i.id }, rich(i.title)), sub ? h('p', {}, rich(sub)) : null), side ? h('div.side', {}, side) : null);
+  return h('li.row', { class: Array.isArray(side) ? 'act' : '' }, h('span.pict', {}, emblem(i.id)), h('div.t', {}, h('a', { href: '#i/' + i.id }, rich(i.title)), sub ? h('p', {}, rich(sub)) : null), side ? h('div.side', {}, side) : null);
 }
 function tile(i) {
-  return h('article.tile', {}, h('div.pict', {}, cover(i.id)), h('a', { href: '#i/' + i.id }, rich(i.title)), h('p', {}, showDue(i) ? [dueTag(i), i.next ? ' • ' : ''] : null, showDue(i) && !i.next ? null : rich(about(i))));
+  return h('article.tile', {}, h('div.pict', {}, cover(i.id)), h('a', { href: '#i/' + i.id }, rich(i.title)), h('p', {}, showDue(i) ? dueTag(i) : i.wait ? 'Waiting on ' + i.wait : i.next ? rich(i.next) : i.authors || 'Last touched ' + ago(i.touched || i.m)));
 }
 const scrolls = {};
 function shelf(title, list, extra, href) {
@@ -330,18 +332,26 @@ function nowView() {
   const inbox = all('entry', e => e.group === 'inbox').sort(byOrder).sort((a, b) => !!a.done - !!b.done);
   const due = all('item', i => i.due && alive(i.sec) && open(i) && daysTo(i.due) <= 30).sort((a, b) => a.due < b.due ? -1 : 1);
   const waiting = list.filter(i => i.wait), stale = list.filter(i => !i.wait && Date.now() - (i.touched || 0) > 21 * DAY).sort((a, b) => a.touched - b.touched);
-  const chips = h('div.chips', { role: 'group', 'aria-label': 'How long do you have?' }, h('span', {}, 'I have'), TIMES.map(([v, name]) => h('button.chip', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; skipped = []; LS.set('time', v); render('t' + v); } }, name)));
+  const time = h('div.seg', { role: 'group', 'aria-label': 'How long do you have?' }, TIMES.map(([v, name]) => h('button', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; skipped = []; LS.set('time', v); render('t' + v); } }, name)));
+  const id = current(), n = id && R[id];
+  const hero = n ? h('section.hero', { style: `--light:${inks(id)[4]};--deep:${inks(id)[3]}` }, h('a.herocover', { href: '#i/' + id, 'aria-label': 'Open ' + n.title }, cover(id)),
+      h('div.herotext', {}, h('p.from', {}, h('a', { href: '#i/' + id }, rich(n.title)), showDue(n) ? dueTag(n) : null), h('p.next', {}, rich(n.next)),
+        h('div.acts', {}, h('button.btn.main', { 'data-key': 'done', onclick: () => finish(id) }, icon('tick', 17), 'Done'), fits.length > 1 ? h('button.btn', { 'data-key': 'skip', onclick: skip }, 'Something else') : null)))
+    : h('section.hero.blank', {}, h('div.herotext', {}, h('p.next', {}, !list.length ? 'Start with a project' : list.some(i => i.next && !i.wait) ? 'Nothing fits that time' : 'Write down a next step'),
+        h('p.sub', {}, !list.length ? 'Add one, then write the first small thing to do. It will be waiting for you here.' : list.some(i => i.next && !i.wait) ? 'Pick a longer stretch, or break a next step into something smaller.' : 'Open a project and add the first small thing to do. It will be waiting for you here.'),
+        h('div.acts', {}, h('a.btn.main', { href: '#s/' + (sections().find(s => s.kind === 'project')?.id || '') }, 'Go to projects'))));
+  const left = inbox.filter(e => !e.done).length;
   const quiet = l => h('ul.rows', {}, l.map(i => row(i, 'Last touched ' + ago(i.touched), [
     h('button.btn', { 'aria-label': 'Continue ' + i.title, onclick: () => { set(i.id, {}); render(); } }, 'Continue'),
     h('button.btn', { 'aria-label': 'Set aside ' + i.title, onclick: () => { set(i.id, { status: 'paused' }, false); render(); toast('Set aside', 'Undo', () => { set(i.id, { status: 'active' }, false); render(); }); } }, 'Set aside')])));
-  return [h('h1.vh', {}, 'Home'), chips,
-    block('Quick picks', null, fits.length ? h('ul.rows.many', {}, fits.slice(0, 9).map(i => row(i)))
-      : h('p.empty-note', {}, !list.length ? 'Add a project below and write its next step. It will show up here.' : list.some(i => i.next && !i.wait) ? 'Nothing fits that time. Pick a longer stretch, or break a next step into something smaller.' : 'None of your projects has a next step yet. Open one and write down the first small thing to do.')),
+  return [h('div.head.home', {}, h('h1', {}, new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })), h('span.sub', {}, 'I have'), time),
+    h('div.first', {}, hero, h('section.panel.todos', {}, h('div.gh', {}, h('h2', {}, 'To-dos'), left ? h('span.n', {}, left + ' left') : null), h('div.scroll', {}, inbox.map(e => entryRow(e, 'check'))),
+      addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); }))),
     ...sections().map(s => { const l = items(s.id).filter(open).sort((a, b) => (b.touched || 0) - (a.touched || 0)); return l.length || s.kind === 'project' ? shelf(s.name, l, l.length ? null : h('a.tile.first', { href: '#s/' + s.id }, h('div.pict', {}, icon('plus', 30)), h('span', {}, 'Add a project')), '#s/' + s.id) : null; }),
-    h('div.pair', {}, block('Quick to-dos', null, h('div.panel', {}, inbox.map(e => entryRow(e, 'check')), addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); }))),
+    h('div.pair', {},
       due.length ? block('Coming up', null, h('ul.rows', {}, due.map(i => row(i, i.authors || i.next || '')))) : null,
       waiting.length ? block('Waiting on others', null, h('ul.rows', {}, waiting.map(i => row(i, i.wait, '')))) : null),
-    stale.length ? block('Gone quiet', 'Untouched for over three weeks', quiet(stale.slice(0, 4)), stale.length > 4 ? h('details', {}, h('summary', {}, `${stale.length - 4} more`), quiet(stale.slice(4))) : null) : null];
+    stale.length ? block('Gone quiet', 'Untouched for over three weeks', quiet(stale.slice(0, 3)), stale.length > 3 ? h('details', {}, h('summary', {}, `${stale.length - 3} more`), quiet(stale.slice(3))) : null) : null];
 }
 
 // ---------- sections ----------
@@ -392,13 +402,14 @@ function itemView(id) {
       h('div.meta', {}, h('a.in', { href: '#s/' + i.sec }, sec.name), h('h1', {}, editable(id, 'title', { label: 'title', required: 'Untitled', empty: 'Untitled' })),
         h('div.stands', {}, editable(id, 'stands', { label: paper ? 'reason' : 'where it stands', multi: true, empty: paper ? 'Why do you want to read this?' : 'Where does it stand? One line for future you' })),
         h('div.acts', {}, link ? h('a.btn', { href: link, target: '_blank', rel: 'noopener noreferrer', class: paper ? 'main' : '' }, paper ? 'Open paper' : 'Open link') : null,
-          h('button.btn', { onclick: () => groupDialog(id) }, 'Add a list'), h('button.btn', { onclick: () => remove(id, 'Entry', '#s/' + i.sec) }, 'Delete')))),
+          statusSelect(id)))),
     paper ? null : h('section.nextup', {}, h('div', {}, h('span.k', {}, 'Next step'), h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?' }))), i.next ? h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done') : null,
-      h('div.chips', { role: 'group', 'aria-label': 'How long will it take?' }, h('span', {}, 'Takes'), TIMES.map(([v, name]) => h('button.chip', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name)))),
-    h('div.facts', {}, fact('Status', statusSelect(id)), fact(paper ? 'Read by' : sec.kind === 'prep' ? 'Happens on' : 'Due', due),
+      h('div.takes', {}, h('span', {}, 'Takes'), h('div.seg', { role: 'group', 'aria-label': 'How long will it take?' }, TIMES.map(([v, name]) => h('button', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name))))),
+    h('div.facts', {}, fact(paper ? 'Read by' : sec.kind === 'prep' ? 'Happens on' : 'Due', due),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
       fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link' }))),
     h('div.lists', {}, groups(id).map(group)),
+    h('div.acts.foot', {}, h('button.btn', { onclick: () => groupDialog(id) }, icon('plus', 17), 'Add a list'), h('button.btn.quiet', { onclick: () => remove(id, 'Entry', '#s/' + i.sec) }, 'Delete ' + (paper ? 'paper' : sec.kind === 'project' ? 'project' : 'this'))),
     log.length ? h('details', {}, h('summary', {}, `Finished steps (${log.length})`), h('ul.log', {}, log.map(l => h('li', {}, h('time', {}, dateText(l.order)), h('span', {}, rich(l.text)))))) : null];
 }
 
@@ -436,12 +447,13 @@ function settingsView() {
       line('Background', 'Where its color comes from', choose('bg', 'Background', [['cover', 'Project cover'], ['color', 'One color'], ['plain', 'None']]), l.bg === 'color' ? color('color', 'Background color', LOOK.color) : null),
       l.bg === 'plain' ? null : line('Background strength', '', slide('glow', 'Background strength', 10, 180)),
       l.bg === 'plain' ? null : line('Moving background', '', flip('still', 'Moving background', true)),
+      l.bg === 'plain' ? null : line('Speed', '', slide('speed', 'Background speed', 25, 400)),
       line('Main buttons', 'Color of buttons like Done', l.button ? [color('button', 'Main button color', '#f6f4f8'), h('button.chip', { onclick: () => { setLook({ button: null }); render(); } }, 'Use default')] : h('button.chip', { onclick: () => { setLook({ button: '#7fe3da' }); render(); } }, 'Pick a color')),
       line('Font', '', choose('font', 'Font', [['geist', 'Geist'], ['system', 'Device font'], ['serif', 'Serif'], ['mono', 'Mono']])),
       line('Text size', '', slide('size', 'Text size', 80, 130)),
       line('Cover size', '', slide('covers', 'Cover size', 70, 160)),
       line('Corners', '', choose('corners', 'Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])),
-      line('Bottom bar', 'Shows a next step you could do', flip('nobar', 'Bottom bar', true)))),
+      line('Bottom bar', 'A next step, shown on section pages', flip('nobar', 'Bottom bar', true)))),
     block('Your own CSS', 'Added on top of the app’s style sheet, live as you type', ta, note,
       h('div.acts', { style: 'margin-top:.75rem' }, h('button.btn', { onclick: () => { ta.value += (ta.value.trim() ? '\n\n' : '') + EXAMPLE; ta.dispatchEvent(new Event('input')); ta.focus(); } }, 'Insert an example'),
         h('button.btn', { onclick: () => { const old = ta.value; if (!old) return; ta.value = ''; setLook({ css: '' }); say(); toast('CSS cleared', 'Undo', () => { setLook({ css: old }); render(); }); } }, 'Clear')),
@@ -472,7 +484,7 @@ function palette() {
     }
     opts = [...hits].slice(0, 12).map(([id, sub]) => ({ mark: emblem(id), text: rich(R[id].title), sub, run: () => { closeDlg(); go('#i/' + id); } }));
     const plus = (text, sub, run) => ({ mark: h('span.plus', {}, icon('plus')), text, sub, run });
-    if (q) opts.push(plus(`Add to-do “${q}”`, 'Quick to-dos', () => { add({ t: 'entry', group: 'inbox', text: q }); closeDlg(); render(); toast('Added to quick to-dos'); }),
+    if (q) opts.push(plus(`Add to-do “${q}”`, 'To-dos', () => { add({ t: 'entry', group: 'inbox', text: q }); closeDlg(); render(); toast('Added to your to-dos'); }),
       ...sections().map(s => plus(`Add “${q}”`, s.name, () => { const n = newItem(s.id, q); closeDlg(); go('#i/' + n); })));
     sel = Math.min(sel, Math.max(0, opts.length - 1));
     ul.replaceChildren(...(opts.length ? opts.map((o, k) => h('li', { role: 'option', id: 'opt' + k, onclick: o.run, onpointermove: () => { if (sel !== k) { sel = k; mark(); } } }, o.mark, h('div', {}, o.text, o.sub ? h('p', {}, rich(o.sub)) : null))) : [h('p.empty-note', { style: 'padding:1rem' }, 'Start typing to add your first project, paper or to-do.')]));
