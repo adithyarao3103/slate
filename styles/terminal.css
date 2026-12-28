@@ -1,0 +1,34 @@
+/* Terminal: one monospace size, framed panels with their title set into the frame, bracketed buttons */
+:root[data-style=terminal]{
+  --line:color-mix(in oklab,var(--ink) 42%,transparent);--barbg:var(--bg);
+  #amb{background:var(--bg)}#amb i{display:none}
+  body{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:.875rem;line-height:1.55}
+  h1,h2,.gh h2,.next,.big,.meta h1,.brand{font-size:.875rem;font-weight:700;letter-spacing:0;line-height:1.55}
+  h1::before{content:"# ";color:var(--faint)}.album h1::before{content:none}.bh h2::before{content:"## ";color:var(--faint)}
+  .bh{margin-bottom:.5rem}.shelf{margin-top:1.75rem}
+  *{border-radius:0!important}
+  .panel,.facts,.nextup,.hero{background:none;box-shadow:none;border:1px solid var(--line)}
+  .hero,.todos,.nextup{position:relative;overflow:visible}.hero::before,.nextup::before{content:"next";position:absolute;top:-.8em;left:1ch;padding:0 1ch;background:var(--bg);color:var(--faint)}
+  .first{gap:1.25rem;margin-top:1.5rem}.hero{grid-template-columns:10rem minmax(0,1fr);gap:1.25rem;padding:1.25rem}.herotext{padding:0}.from{font-size:.875rem;color:var(--faint)}.next{font-size:1.125rem;margin:.25rem 0 1rem}.next::before{content:"> ";color:var(--faint)}
+  .todos{padding:.875rem 1.25rem .25rem}.todos .gh{position:absolute;top:-.8em;left:1ch;right:1ch;margin:0;justify-content:space-between}.todos .gh h2{flex:none;padding:0 1ch;background:var(--bg);font-weight:400;color:var(--faint);text-transform:lowercase}.todos .gh .n{padding:0 1ch;background:var(--bg);font-size:.875rem}
+  .btn,.chip,.field-btn{background:none!important;box-shadow:none;padding:0;min-height:1.875rem;font-size:.875rem;font-weight:400;gap:0;color:var(--ink)}.btn::before,.chip::before,.field-btn::before{content:"[ ";white-space:pre;color:var(--faint)}.btn::after,.chip::after,.field-btn::after{content:" ]";white-space:pre;color:var(--faint)}.btn .ic,.field-btn .ic{display:none}
+  .btn:hover,.chip:hover,.field-btn:hover{background:var(--ink)!important;color:var(--bg)}:is(.btn,.chip,.field-btn):hover::before,:is(.btn,.chip,.field-btn):hover::after{color:var(--bg)}
+  .btn.main{background:var(--on)!important;color:var(--on-ink);font-weight:700}.btn.main::before,.btn.main::after{color:var(--on-ink)}.btn.main::before{content:"  "}.btn.main::after{content:"  "}.chip[aria-pressed=true]{background:var(--ink)!important;color:var(--bg)}.chip[aria-pressed=true]::before,.chip[aria-pressed=true]::after{color:var(--bg)}.acts,.chips{gap:.25rem 1.5ch}.donext{background:none;font-size:.875rem;padding:0 1ch;text-decoration:underline}
+  .seg{padding:0;background:none;gap:1ch}.seg button{padding:0 1ch;min-height:1.625rem;font-size:.875rem}.seg button[aria-pressed=true]{background:var(--ink)!important;color:var(--bg);box-shadow:none}
+  .find{background:none;height:2rem;font-size:.875rem;padding:0;width:min(36rem,100%)}.find .ic{display:none}.find::before{content:"$ ";white-space:pre;color:var(--on)}.find span::after{content:"";display:inline-block;width:1ch;height:1.1em;vertical-align:text-bottom;margin-left:.5ch;background:var(--on);animation:blink 1.1s steps(1) infinite}kbd{background:none;font-family:inherit}
+  .topbar{border-bottom:1px solid var(--line);padding:.5rem 0;margin-bottom:1rem}.topbar .round{width:1.75rem;height:1.75rem}
+  .cover{background:none;--cA:var(--ink);--cB:color-mix(in oklab,var(--on) 80%,var(--bg))}.cover::after{box-shadow:inset 0 0 0 1px var(--line)}.tint{display:none}.tile:hover .cover{background:rgba(var(--g),.09)}
+  .strip{grid-auto-columns:10rem}.tile>a{font-size:.875rem;font-weight:400}.tile:hover>a{background:var(--ink);color:var(--bg)}.tile p,.row p,.row .side,.when,.k,.n{font-size:.875rem!important}
+  .rows{margin:0!important}.rows .row{padding:.1875rem .5ch}.row:hover{background:var(--ink)}.row:hover :is(a,p,.side,.side *){color:var(--bg)}.row:hover .btn:hover{background:var(--bg)!important;color:var(--ink)}
+  .album .pict{width:8rem}.nextup{margin-top:1.5rem}.nextup .k{display:none}.facts{margin-top:1.25rem}.grp{position:relative;margin-top:2rem}.grp .panel{padding-top:.875rem}.grp .gh{position:absolute;z-index:1;top:-.8em;left:1ch;right:1ch;margin:0}.grp .gh h2{flex:none;padding:0 .5ch;background:var(--bg)}.grp .gh .n{margin-left:auto;padding:0 1ch;background:var(--bg)}.grp .gh .x{background:var(--bg)}
+  input[type=checkbox]:not(.switch){width:3ch;height:1.4em;border:0;background:none!important;margin:0;font:inherit;line-height:1.55}input[type=checkbox]:not(.switch)::before{inset:-.375rem}input[type=checkbox]:not(.switch)::after,input[type=checkbox]:not(.switch):checked::after{content:"[ ]";position:static;display:block;width:auto;height:auto;border:0;transform:none;color:var(--faint)}input[type=checkbox]:not(.switch):checked::after{content:"[x]";color:var(--on)}
+  .ent{padding:.125rem 0;gap:1ch}.addline .ic{display:none}.addline::before{content:"+ ";white-space:pre;color:var(--on);width:3ch;text-align:center}.addline input{min-height:2rem}
+  .pop,dialog{background:var(--bg);backdrop-filter:none;box-shadow:0 0 0 1px var(--ink)}.pop.menu button{min-height:1.75rem;font-size:.875rem}.pop.menu button:hover,.pop.menu button:focus-visible{background:var(--ink);color:var(--bg)}.days button:hover,.days button:focus-visible{background:var(--ink);color:var(--bg)}#toast{background:var(--ink);color:var(--bg)}.code{background:none;border:1px solid var(--line);font:inherit}
+  @media (min-width:52.01rem){
+    body{grid-template-columns:27ch minmax(0,1fr)}
+    nav{background:none;border-right:1px solid var(--line);padding:.875rem 1ch}.brand{padding:0 1ch .75rem;color:var(--on)}.brand img{display:none}.brand::before{content:"~/";margin-right:-.625rem;color:var(--faint)}
+    nav a,nav button{min-height:1.625rem;padding:0 1ch;font-size:.875rem;font-weight:400;gap:1ch}nav a>.ic,nav button>.ic{display:none}nav a:hover,nav button:hover{background:rgba(var(--g),.12)}nav a[aria-current]{background:var(--ink);color:var(--bg);font-weight:700}nav a[aria-current] .n{color:inherit}nav .mini{padding:0 1ch;font-size:.875rem;min-height:1.5rem}.recent p{padding:0 1ch;font-size:.875rem}.recent p::before{content:"-- "}.pip{display:none}
+  }
+  @media (max-width:52rem){.hero{grid-template-columns:4.5rem minmax(0,1fr)}.hero .acts .btn{padding:0}.home .seg button{padding:0}}
+}
+@keyframes blink{50%{opacity:0}}

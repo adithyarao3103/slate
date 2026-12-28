@@ -204,16 +204,62 @@ function toast(text, action, fn) {
 }
 
 // ---------- navigation ----------
-/* The look is one record called "look", so it syncs like everything else. An empty value means "use the default". */
-const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', icon: 'pentagon', css: '' };
+/* A theme is a style (its own file in styles/: shapes, surfaces, type, layout) plus a set of colors.
+   Colors live in app.css under [data-skin=…]; blobs are the two strong colors each set is built on. */
+const STYLES = {
+  glass:    { name: 'Glass', note: 'See-through panes over moving color', colors: 'aurora' },
+  material: { name: 'Material', note: 'Solid tones, big rounded shapes', colors: 'aurora' },
+  compact:  { name: 'Compact', note: 'Dense lists, thin lines, no covers', colors: 'graphite' },
+  print:    { name: 'Print', note: 'Serif type and rules, like a journal', colors: 'paper' },
+  terminal: { name: 'Terminal', note: 'A text interface in frames', colors: 'phosphor' },
+  poster:   { name: 'Poster', note: 'Thick outlines, flat bright color', colors: 'candy' },
+  swiss:    { name: 'Swiss', note: 'Huge type, one accent, strict grid', colors: 'signal' },
+  eink:     { name: 'E-ink', note: 'Large black text, nothing moves', colors: 'page' } };
+const THEMES = {
+  aurora:   { name: 'Project colors', view: ['#0c0a0e', '#f3f1f6'], show: ['#5c46b8', '#17606a'] },
+  ember:    { name: 'Ember', mode: 'dark', blobs: ['#d3122a', '#6a1b9a'], view: ['#120809', '#fbf1f0'] },
+  midnight: { name: 'Midnight', mode: 'dark', blobs: ['#1a4acb', '#0c788e'], view: ['#060b18', '#eaf1ff'] },
+  dusk:     { name: 'Dusk', mode: 'dark', blobs: ['#d9532c', '#7a2fb8'], view: ['#110a1a', '#fbf0f7'] },
+  forest:   { name: 'Forest', mode: 'dark', blobs: ['#1f7a4a', '#8a6a12'], view: ['#07100c', '#eef6ee'] },
+  phosphor: { name: 'Phosphor', mode: 'dark', blobs: ['#0b6a2c', '#084a20'], view: ['#030a05', '#b6ffc4'] },
+  graphite: { name: 'Graphite', mode: 'dark', blobs: ['#4754c8', '#2e323c'], view: ['#131417', '#e9eaee'] },
+  ink:      { name: 'Ink', mode: 'dark', blobs: ['#3c3c3c', '#242424'], view: ['#000000', '#ffffff'] },
+  daylight: { name: 'Daylight', mode: 'light', blobs: ['#4a90ff', '#ff8a66'], view: ['#eef3fb', '#122036'] },
+  paper:    { name: 'Paper', mode: 'light', blobs: ['#3c4fa8', '#8c96a8'], view: ['#f7f8f6', '#14161a'] },
+  candy:    { name: 'Candy', mode: 'light', blobs: ['#ff85bd', '#ffd02e'], view: ['#cfc2ff', '#141217'] },
+  signal:   { name: 'Signal', mode: 'light', blobs: ['#e30613', '#141414'], view: ['#ffffff', '#111111'] },
+  page:     { name: 'Black on white', mode: 'light', blobs: ['#2a2a2a', '#8a8a8a'], view: ['#ffffff', '#000000'] },
+  porcelain:{ name: 'Porcelain', mode: 'light', blobs: ['#4c5fe0', '#e07a9a'], view: ['#e6eaf1', '#232a3b'] } };
+const LOOK = { style: 'glass', theme: 'aurora', mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'auto', size: 100, corners: 'auto', covers: 100, button: '', icon: 'pentagon', css: '' };
 const ICONS = { pentagon: 'Pentagon', blobs: 'Blobs', tick: 'Tick', tiles: 'Tiles', arcs: 'Arcs', letter: 'Letter', glass: 'Glass' };
-const look = () => Object.fromEntries(Object.entries(LOOK).map(([k, v]) => [k, R.look?.[k] ?? (k === 'mode' && LS.get('theme') || v)]));
+/* The look belongs to this device and is not synced. Earlier versions shared it inside the data as a record called "look";
+   a device without its own look yet starts from that one, once. */
+let myLook = LS.get('look');
+function adoptLook() { if (!myLook && R['look']) { const { t, m, ...own } = R['look']; myLook = own; LS.set('look', myLook); } }
+adoptLook();
+const styleNow = () => STYLES[myLook?.style] ? myLook.style : 'glass';
+const themeNow = () => THEMES[myLook?.theme] ? myLook.theme : STYLES[styleNow()].colors;
+// each setting: your own choice first, then what the theme sets, then the general default
+const look = () => { const T = THEMES[themeNow()], start = { ...LOOK, ...(T.blobs ? { bg: 'theme' } : {}), ...(T.mode === 'light' ? { glow: 170 } : {}) };
+  const l = Object.fromEntries(Object.entries(start).map(([k, v]) => [k, myLook?.[k] ?? (k === 'mode' && LS.get('theme') || v)]));
+  l.style = styleNow(); l.theme = themeNow(); if (T.mode) l.mode = T.mode; if (l.bg === 'theme' && !T.blobs) l.bg = start.bg; return l; };
+// picking a style or a set of colors starts clean: earlier choices that would fight with it are dropped, with undo
+function pickLook(patch, drop, name, key) {
+  const keys = [...drop, ...Object.keys(patch)], old = Object.fromEntries(keys.map(x => [x, myLook?.[x] ?? null]));
+  setLook({ ...Object.fromEntries(drop.map(x => [x, null])), ...patch }); render(key);
+  toast(name, 'Undo', () => { setLook(old); render(); });
+}
+const COLOR_KEYS = ['mode', 'bg', 'color', 'glow', 'button'];
+const setStyle = k => pickLook({ style: k }, [...COLOR_KEYS, 'theme', 'font', 'corners', 'still'], STYLES[k].name + ' style', 'style' + k);
+const setTheme = k => pickLook({ theme: k }, COLOR_KEYS, THEMES[k].name, 'theme' + k);
+const cssFights = css => /--g[12]\s*:|--bg\s*:|#amb\s*\{[^}]*background/.test(css);
 const safeMode = new URLSearchParams(location.search).has('safe');   // add ?safe to the address to open the app without your own CSS
 const hexOk = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : null;
 const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 100));
 function setLook(patch) {
-  if (!R.look) R.look = { t: 'pref', m: 0 };
-  Object.assign(R.look, patch, { m: Date.now() }); save(); applyLook(); drawGlow();
+  myLook = { ...myLook, ...patch };
+  if (!LS.set('look', myLook)) toast('This browser is not saving data. Private browsing or full storage can cause that.');
+  applyLook(); drawGlow();
 }
 const styleTag = id => document.getElementById(id) || document.head.appendChild(h('style', { id }));
 // the browser reads these links when it installs Slate, so the chosen icon is the one it uses
@@ -225,19 +271,21 @@ function applyIcon(name) {
 }
 const iconName = () => ICONS[look().icon] ? look().icon : LOOK.icon;
 function applyLook() {
+  adoptLook();
   applyIcon(iconName());
   const l = look(), dark = l.mode === 'dark' || (l.mode === 'system' && matchMedia('(prefers-color-scheme:dark)').matches), g = num(l.glow, 1, 200) / 100, k = num(l.covers, 70, 160) / 100;
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  Object.assign(document.documentElement.dataset, { theme: dark ? 'dark' : 'light', skin: l.theme, style: l.style });
   const css = [`html{font-size:${num(l.size, 80, 130)}%}`, `:root{--glow:${(.54 * g).toFixed(2)}}:root[data-theme=light]{--glow:${(.17 * g).toFixed(2)}}`];
   if (k !== 1) css.push(`.strip{grid-auto-columns:calc(clamp(8.75rem,13.5vw,11.5rem)*${k})}.tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,min(${(10.5 * k).toFixed(2)}rem,42vw)),1fr))}`);
-  const font = { system: 'system-ui,sans-serif', serif: '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif', mono: 'ui-monospace,"Cascadia Code",Menlo,Consolas,monospace' }[l.font];
-  if (font) css.push(`body{font-family:${font}}`);
+  const font = { geist: 'Geist,sans-serif', system: 'system-ui,sans-serif', serif: '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif', mono: 'ui-monospace,"Cascadia Code",Menlo,Consolas,monospace' }[l.font];
+  if (font) css.push(`:root:root body{font-family:${font}}:root:root :is(h1,h2,.next,.big,.brand){font-family:inherit}`);
   if (l.bg === 'plain') css.push('#amb i{display:none}');
-  blobs.forEach(b => { b.updatePlaybackRate(num(l.speed, 25, 400) / 100); l.still || l.bg === 'plain' ? b.pause() : b.playState !== 'running' && b.play(); });
-  if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.hero,.facts,.row,.chip,.btn,.find,nav a,nav button,dialog,select,input,.tile.first .pict{border-radius:0!important}');
-  if (l.corners === 'round') css.push('.cover{border-radius:20px}.cover.th{border-radius:10px!important}.panel,.nextup,.hero,.facts{border-radius:28px}.row{border-radius:16px}.chip,nav a,nav button{border-radius:99px}dialog{border-radius:28px}');
+  blobs.forEach(b => { b.updatePlaybackRate(num(l.speed, 25, 400) / 100); l.still || l.bg === 'plain' || l.style !== 'glass' ? b.pause() : b.playState !== 'running' && b.play(); });
+  if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.hero,.facts,.row,.chip,.btn,.find,nav a,nav button,.field-btn,.pop,.pop button,.seg,.seg button,.donext,.iconpick,.themepick,.themepick .mini-view,.code,kbd,.arrows button,.x,dialog,select,input,.tile.first .pict{border-radius:0!important}');
+  if (l.corners === 'round') css.push('.cover{border-radius:20px!important}.cover.th{border-radius:10px!important}.panel,.nextup,.hero,.facts,dialog{border-radius:28px!important}.row{border-radius:16px!important}.chip,.btn,.field-btn,nav a,nav button{border-radius:99px!important}');
   const b = hexOk(l.button);
-  if (b) { const [x, y, z] = [1, 3, 5].map(n => parseInt(b.slice(n, n + 2), 16)); css.push(`:root,:root[data-theme=light]{--on:${b};--on-ink:${x * .299 + y * .587 + z * .114 > 150 ? '#141217' : '#fff'}}`); }
+  if (b) { const [x, y, z] = [1, 3, 5].map(n => parseInt(b.slice(n, n + 2), 16)); css.push(`:root:root:root{--on:${b};--on-ink:${x * .299 + y * .587 + z * .114 > 150 ? '#141217' : '#fff'}}`); }
+  const bar = document.querySelector('meta[name=theme-color]'); if (bar) bar.content = l.theme === 'aurora' ? (dark ? '#0c0a0e' : '#f6f4f8') : THEMES[l.theme].view[0];   // title bar of the installed app
   const st = styleTag('look-css'), mine = styleTag('my-css'), text = safeMode ? '' : l.css;
   if (st.textContent !== css.join('\n')) st.textContent = css.join('\n');
   if (mine.textContent !== text) mine.textContent = text;
@@ -305,12 +353,13 @@ function askNext(id) {
 function nearby(hex, turn) {
   const [r, g, b] = [1, 3, 5].map(n => parseInt(hex.slice(n, n + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2;
   const hue = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4, sat = !d ? 0 : d / (1 - Math.abs(2 * l - 1));
-  return `hsl(${((hue * 60 - turn + 360) % 360).toFixed(0)} ${(sat * 100).toFixed(0)}% ${(l * 100).toFixed(0)}%)`;
+  return `hsl(${((hue * 60 - turn + 360) % 360).toFixed(0)} ${(sat * 100).toFixed(0)}% ${(l * 80).toFixed(0)}%)`;
 }
 function drawGlow() {
   const id = current(), root = document.documentElement.style, page = location.hash.startsWith('#i/') && alive(location.hash.slice(3)) ? location.hash.slice(3) : id;
   const l = look(), one = l.bg === 'color' && hexOk(l.color), glow = one ? [one, '', '', one] : page ? inks(page) : INKS[7];
-  root.setProperty('--g1', glow[3]); root.setProperty('--g2', nearby(glow[3], one ? 28 : 62));  root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
+  const own = l.bg === 'theme' && THEMES[l.theme].blobs;
+  root.setProperty('--g1', own ? own[0] : glow[3]); root.setProperty('--g2', own ? own[1] : nearby(glow[3], one ? 28 : 62));  root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
 }
 
 // ---------- small menus and the calendar ----------
@@ -533,22 +582,30 @@ function settingsView() {
   const ta = h('textarea.code', { spellcheck: 'false', autocapitalize: 'none', rows: 14, 'aria-label': 'Your CSS', placeholder: '.tile .cover { border-radius: 50%; }', oninput: () => { setLook({ css: ta.value }); say(); } });
   ta.value = l.css; say();
   const full = h('pre.code', {}, 'Loading…');
-  const reset = () => { const old = R.look && { ...R.look }; if (!old) return toast('Everything is already at its default.'); LS.del('theme'); setLook(Object.fromEntries(Object.keys(LOOK).map(k => [k, null]))); render(); toast('Look reset', 'Undo', () => { setLook(old); render(); }); };
+  const reset = () => { const old = myLook && { ...myLook }; if (!old) return toast('Everything is already at its default.'); LS.del('theme'); setLook(Object.fromEntries(Object.keys(LOOK).map(k => [k, null]))); render(); toast('Look reset', 'Undo', () => { setLook(old); render(); }); };
   return [h('div.head', {}, h('h1', {}, 'Settings'), h('button.btn', { onclick: reset }, 'Reset the look')),
-    block('Look', 'Changes apply right away and sync to your other devices', h('div.panel.sets', {},
-      line('Mode', '', choose('mode', 'Mode', [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match device']])),
-      line('Background', 'Where its color comes from', choose('bg', 'Background', [['cover', 'Project cover'], ['color', 'One color'], ['plain', 'None']]), l.bg === 'color' ? color('color', 'Background color', LOOK.color) : null),
-      l.bg === 'plain' ? null : line('Background strength', '', slide('glow', 'Background strength', 10, 180)),
-      l.bg === 'plain' ? null : line('Moving background', '', flip('still', 'Moving background', true)),
-      l.bg === 'plain' ? null : line('Speed', '', slide('speed', 'Background speed', 25, 400)),
+    block('Style', 'Everything on this page except your data is for this device only', h('div.themes', { role: 'group', 'aria-label': 'Style' }, Object.entries(STYLES).map(([k, s]) =>
+      h('button.themepick', { 'aria-pressed': String(l.style === k), 'data-key': 'style' + k, onclick: () => setStyle(k) },
+        h('span.pv', { class: 'pv-' + k, 'aria-hidden': 'true' }, h('i.pn', {}, h('i'), h('i')), h('i.pc'), h('b', {}, 'Aa'), h('i.pt'), h('i.pb')), h('span.tn', {}, s.name), h('span.ts', {}, s.note))))),
+    block('Colors', 'Work with every style', h('div.swatches', { role: 'group', 'aria-label': 'Colors' }, Object.entries(THEMES).map(([k, t]) => { const [p, q] = t.show || t.blobs;
+        return h('button.swatch', { 'aria-pressed': String(l.theme === k), 'data-key': 'theme' + k, onclick: () => setTheme(k) }, h('span.sw', { 'aria-hidden': 'true', style: `background:linear-gradient(135deg,${p} 0 34%,${q} 34% 58%,${t.view[0]} 58%)` }), h('span', {}, t.name)); })),
+      cssFights(l.css) && !safeMode ? h('div.fight', {}, h('p', {}, 'Your own CSS below also sets the background color, so it hides the colors you pick here.'), h('button.btn', { onclick: () => {
+        const old = l.css, css = old.replace(/[ \t]*--(g[12]|bg)\s*:[^;}]*;?[ \t]*(\/\*[^*]*\*\/)?[ \t]*\n?/g, '').replace(/#amb\s*\{[^}]*\}[ \t]*\n?/g, '').replace(/:root\s*\{\s*\}\s*/g, '').trim();
+        setLook({ css }); render(); toast('Removed those lines from your CSS', 'Undo', () => { setLook({ css: old }); render(); }); } }, 'Remove those lines')) : null),
+    block('Adjust', 'Picking another style or color set clears most of these', h('div.panel.sets', {},
+      THEMES[l.theme].mode ? null : line('Mode', '', choose('mode', 'Mode', [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match device']])),
+      line(l.style === 'glass' ? 'Background' : 'Main color', 'Where it comes from', choose('bg', 'Background', [...(THEMES[l.theme].blobs ? [['theme', 'Color set']] : []), ['cover', 'Project cover'], ['color', 'One color'], ['plain', 'None']]), l.bg === 'color' ? color('color', 'Background color', LOOK.color) : null),
+      l.bg === 'plain' || l.style !== 'glass' ? null : line('Background strength', '', slide('glow', 'Background strength', 10, 200)),
+      l.bg === 'plain' || l.style !== 'glass' ? null : line('Moving background', '', flip('still', 'Moving background', true)),
+      l.bg === 'plain' || l.style !== 'glass' ? null : line('Speed', '', slide('speed', 'Background speed', 25, 400)),
       line('Main buttons', 'Color of buttons like Done', l.button ? [color('button', 'Main button color', '#f6f4f8'), h('button.chip', { onclick: () => { setLook({ button: null }); render(); } }, 'Use default')] : h('button.chip', { onclick: () => { setLook({ button: '#7fe3da' }); render(); } }, 'Pick a color')),
-      line('Font', '', choose('font', 'Font', [['geist', 'Geist'], ['system', 'Device font'], ['serif', 'Serif'], ['mono', 'Mono']])),
+      line('Font', '', choose('font', 'Font', [['auto', 'From style'], ['geist', 'Geist'], ['system', 'Device'], ['serif', 'Serif'], ['mono', 'Mono']])),
       line('Text size', '', slide('size', 'Text size', 80, 130)),
       line('Cover size', '', slide('covers', 'Cover size', 70, 160)),
-      line('Corners', '', choose('corners', 'Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])))),
+      line('Corners', '', choose('corners', 'Corners', [['auto', 'From style'], ['square', 'Square'], ['round', 'Round']])))),
     block('App icon', 'For the taskbar, dock and home screen', h('div.panel.icons', {},
       h('div.iconrow', { role: 'group', 'aria-label': 'App icon' }, Object.entries(ICONS).map(([k, name]) => h('button.iconpick', { 'aria-pressed': String(iconName() === k), 'data-key': 'icon' + k, onclick: () => { setLook({ icon: k }); render('icon' + k); } }, h('img', { src: `icons/${k}.svg`, alt: '', width: 40, height: 40 }), h('span', {}, name)))),
-      h('p.hint', {}, 'The logo and browser tab change right away. Your computer or tablet only picks up the icon when Slate is installed, so if it is already installed: choose an icon, wait until it says Synced, uninstall Slate without deleting its data, then install it again from the browser. On an iPad or iPhone, removing Slate also removes its data there, so you will need your access token to set up sync again.'))),
+      h('p.hint', {}, 'The logo and browser tab change right away. The icon on your taskbar or home screen is only read when Slate is installed. On a computer: choose an icon, uninstall Slate without deleting its data, then install it again. On an iPad or iPhone: open Slate in Safari, choose the icon there, and add it to the home screen from there. Removing the old one also removes its data on that device, so you will need your access token to set up sync again.'))),
     block('Your own CSS', 'Added on top of the app’s style sheet, live as you type', ta, note,
       h('div.acts', { style: 'margin-top:.75rem' }, h('button.btn', { onclick: () => { ta.value += (ta.value.trim() ? '\n\n' : '') + EXAMPLE; ta.dispatchEvent(new Event('input')); ta.focus(); } }, 'Insert an example'),
         h('button.btn', { onclick: () => { const old = ta.value; if (!old) return; ta.value = ''; setLook({ css: '' }); say(); toast('CSS cleared', 'Undo', () => { setLook({ css: old }); render(); }); } }, 'Clear')),
@@ -727,6 +784,7 @@ addEventListener('online', idle);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (sync.state === 'wait') syncNow(); } else idle(); });
 addEventListener('storage', e => { // another tab in this browser changed something
   if (e.key === 'slate.data') { R = LS.get('data') || R; softRender(); }
+  if (e.key === 'slate.look') { myLook = LS.get('look'); applyLook(); softRender(); }
   if (e.key === 'slate.base') base = LS.get('base') || {};
   if (e.key === 'slate.cfg') { cfg = LS.get('cfg'); sync.state = cfg ? 'wait' : 'local'; drawSync(); }
 });
