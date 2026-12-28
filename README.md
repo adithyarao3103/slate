@@ -28,7 +28,7 @@ With many projects running, the hard part is picking one up again after three we
 - **Projects** with to-dos, calculations and results. Add your own lists, drag to reorder, and turn any to-do into the next step.
 - **LaTeX everywhere.** Write `$E = mc^2$` in a title, a note or a result.
 - **Covers.** Every project gets a pattern drawn for it, or use your own photo. The page colors then follow the photo.
-- **Papers to read.** Paste an arXiv number and the link is added for you. On Android, share a paper straight to Slate.
+- **Papers to read.** Paste an arXiv number and the title, authors, abstract and link are filled in for you. On Android, share a paper straight to Slate.
 - **Your own sections**, such as a journal club or a talk, each entry with a date and a checklist.
 - **Works offline** on laptop, tablet and phone, and syncs when you are back online.
 - **Gone quiet.** Projects untouched for three weeks are listed, so you can continue them or set them aside.
@@ -77,7 +77,7 @@ flowchart LR
 
 Every change is saved on the device first, then sent to `data.json` through GitHub's API. If two devices change different things, both changes are kept. If they change the same field, the newer edit wins. Each save is a commit, so you can always go back to an earlier version.
 
-The token is stored only in your browser, and the page is allowed to connect only to itself and to `api.github.com`.
+The token is stored only in your browser, and the page is allowed to connect only to itself, to `api.github.com`, and to `inspirehep.net` and `api.datacite.org` for paper details. Those two receive only the arXiv number.
 
 ## Shortcuts
 

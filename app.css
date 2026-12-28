@@ -356,3 +356,4 @@ input[type=time]{background:rgba(var(--g),.1);border:0;border-radius:1.25rem;pad
 /* home list on phones: time sits under the text */
 @media (max-width:52rem){.job{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:.375rem .75rem;align-items:start}.jobside{grid-column:3;width:auto;padding:0;margin:0!important}.jobside .timetag.unset{padding-left:0}.home .seg button{white-space:nowrap}}
 .sidecol{grid-template-columns:minmax(0,1fr)}.sidecol>*{min-width:0}.repeats .chips,dialog .chips{flex-wrap:wrap}
+.abs .ed-v,.abs textarea{line-height:1.6;max-width:75ch;padding-block:.5rem}

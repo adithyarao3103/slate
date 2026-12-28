@@ -49,12 +49,55 @@ function remove(id, what, then) {
   set(id, { del: true }); then ? go(then) : render();
   toast(what + ' deleted', 'Undo', () => { set(id, { del: false }); render(); });
 }
+/* ---------- paper details ----------
+   arXiv does not let web pages read from it, so the title, authors and abstract come from INSPIRE,
+   or from DataCite, where arXiv registers every paper. Only the arXiv number is sent. */
+const ARXIV = /(?:\d{4}\.\d{4,5}|(?:hep-th|hep-ph|hep-lat|hep-ex|gr-qc|astro-ph|cond-mat|quant-ph|nucl-th|nucl-ex|math-ph|math|physics|nlin|cs|q-bio|stat|q-alg|alg-geom|dg-ga|solv-int|chao-dyn)(?:\.[A-Z]{2})?\/\d{7})(?!\d)/;
+const arxivNo = s => String(s || '').match(ARXIV)?.[0];
+const paperNo = id => /arxiv/i.test(R[id].link || '') ? arxivNo(R[id].link) : null;
+const unnamed = t => !String(t || '').replace(/https?:\/\/\S+/g, '').replace(ARXIV, '').replace(/\[[\w.-]+\]/g, '').replace(/arxiv|v\d+|untitled|[\s:.[\]()]/gi, '');   // only a number or a link so far
+const tidy = s => { s = String(s || ''); if (/<\/?(p|math|mml:|sub|sup|i|em|b|br|inline|jats)[\s:>/]/i.test(s)) s = new DOMParser().parseFromString(s, 'text/html').body.textContent; return s.replace(/\s+/g, ' ').trim(); };
+const byline = l => { l = l.map(n => tidy(n).split(/,\s*/).reverse().join(' ')).filter(Boolean); return l.length > 10 ? l.slice(0, 5).join(', ') + ` and ${l.length - 5} others` : l.join(', '); };
+async function paperDetails(no) {
+  const get = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(10000) }); if (!r.ok && r.status !== 404) throw Error(r.status); return r.ok ? r.json() : null; };
+  const fromArxiv = l => (l || []).find(x => /arxiv/i.test(x.source || '')) || l?.[0];
+  const inspire = async () => {
+    const m = (await get(`https://inspirehep.net/api/literature?q=arxiv:${no}&fields=titles,abstracts,authors.full_name,arxiv_eprints&size=1`))?.hits?.hits?.[0]?.metadata;
+    return m?.arxiv_eprints?.some(e => e.value === no) ? { title: tidy(fromArxiv(m.titles)?.title), authors: byline((m.authors || []).map(p => p.full_name)), abstract: tidy(fromArxiv(m.abstracts)?.value) } : null;
+  };
+  const datacite = async () => {
+    const m = (await get('https://api.datacite.org/dois/10.48550/arXiv.' + no))?.data?.attributes;
+    return m ? { title: tidy(m.titles?.[0]?.title), authors: byline((m.creators || []).map(p => p.name)), abstract: tidy((m.descriptions || []).find(d => d.descriptionType === 'Abstract')?.description) } : null;
+  };
+  let failed = false;
+  for (const ask of [inspire, datacite]) try { const d = await ask(); if (d?.title && d.abstract) return d; } catch { failed = true; }
+  if (failed) throw Error('unreachable');
+  return null;
+}
+const asking = new Set(), asked = new Set(), failedAsk = new Set();   // each paper is asked for once per visit to its page
+addEventListener('hashchange', () => { failedAsk.forEach(k => asked.delete(k)); failedAsk.clear(); });
+async function fillPaper(id, quiet) {   // fills in only what is still empty
+  const no = alive(id) && paperNo(id); if (!no || asking.has(id)) return;
+  asking.add(id); asked.add(id + no); let say = '';
+  try {
+    const d = await paperDetails(no);
+    if (!alive(id) || paperNo(id) !== no) return;
+    if (!d) say = `No paper found with the number ${no}. A very new one can take a day or two to appear`;
+    else {
+      const i = R[id], p = {}; if (unnamed(i.title)) p.title = d.title; if (!i.authors) p.authors = d.authors; if (!i.abstract) p.abstract = d.abstract;
+      if (Object.keys(p).length) set(id, p, false); say = 'Paper details filled in';
+    }
+  } catch { say = navigator.onLine ? 'The paper details could not be reached. Open the paper to try again' : 'You are offline. Open the paper later to fill in its details'; failedAsk.add(id + no); }
+  finally { asking.delete(id); softRender(); }
+  if (say && !quiet) toast(say);
+}
 function newItem(sec, title) {
-  const kind = R[sec].kind, link = title.match(/https?:\/\/\S+/)?.[0], ax = title.match(/\b\d{4}\.\d{4,5}(v\d+)?\b/)?.[0];
+  const kind = R[sec].kind, link = title.match(/https?:\/\/\S+/)?.[0], ax = kind === 'paper' ? arxivNo(title) : title.match(/\b\d{4}\.\d{4,5}(v\d+)?\b/)?.[0];
   if (link) title = title.replace(link, '').trim() || link;
   const id = add({ t: 'item', sec, title, link: link || (ax ? 'https://arxiv.org/abs/' + ax : ''), status: kind === 'paper' ? 'toread' : 'active', touched: Date.now(), made: Date.now() });
   const g = { project: [['To do', 'check'], ['Calculations', 'check'], ['Results', 'note']], paper: [['Notes', 'note']], prep: [['To prepare', 'check'], ['Notes', 'note']] }[kind];
   g.forEach(([name, kind], i) => add({ t: 'group', item: id, name, kind, order: i + 1 }));
+  if (kind === 'paper') setTimeout(() => fillPaper(id));
   return id;
 }
 
@@ -617,7 +660,7 @@ function nowView() {
 // ---------- sections ----------
 const LISTS = {
   project: { one: 'project', shown: [['active', '']], hidden: [['paused', 'Set aside'], ['done', 'Finished']], empty: 'No projects here yet. Type a name to add one. It starts with places for to-dos, calculations and results.' },
-  paper:   { one: 'paper', shown: [['reading', 'Reading now'], ['toread', 'To read']], hidden: [['read', 'Read']], empty: 'No papers here yet. Type a title above, with an arXiv number or link if you have one, and it will be linked for you.' },
+  paper:   { one: 'paper', shown: [['reading', 'Reading now'], ['toread', 'To read']], hidden: [['read', 'Read']], empty: 'No papers here yet. Type a title above, or just an arXiv number or link, and the title, authors and abstract are filled in for you.' },
   prep:    { one: 'entry', shown: [['active', '']], hidden: [['paused', 'Set aside'], ['done', 'Finished']], empty: 'Type a name to add one, then give it a date and a list of things to prepare.' } };
 const STATUS = { project: [['active', 'Active'], ['paused', 'Set aside'], ['done', 'Finished']], paper: [['toread', 'To read'], ['reading', 'Reading'], ['read', 'Read']] };
 STATUS.prep = STATUS.project;
@@ -699,7 +742,8 @@ function entryRow(e, kind, item) {
 function itemView(id) {
   if (!alive(id) || !alive(R[id].sec)) return missing();
   const i = R[id], sec = R[i.sec], paper = sec.kind === 'paper', link = safeLink(i.link);
-  const fact = (k, el) => h('div', {}, h('span.k', {}, k), el);
+  const fact = (k, el) => h('div', {}, h('span.k', {}, k), el), no = paper && paperNo(id);
+  if (no && !i.abstract && !asked.has(id + no)) setTimeout(() => fillPaper(id, true));   // papers added earlier, or while offline
   const dueName = paper ? 'Read by' : sec.kind === 'prep' ? 'Happens on' : 'Due', done = i.status === (paper ? 'read' : 'done');
   const log = all('log', l => l.item === id).sort((a, b) => b.order - a.order);
   const group = g => { const l = entries(g.id), check = g.kind === 'check'; return h('section.grp', {},
@@ -711,14 +755,16 @@ function itemView(id) {
       h('div.meta', {}, h('a.in', { href: '#s/' + i.sec }, sec.name), h('h1', {}, editable(id, 'title', { label: 'title', required: 'Untitled', empty: 'Untitled' })),
         h('div.stands', {}, editable(id, 'stands', { label: paper ? 'reason' : 'where it stands', multi: true, empty: paper ? 'Why do you want to read this?' : 'Where does it stand? One line for future you' })),
         h('div.acts', {}, link ? h('a.btn', { href: link, target: '_blank', rel: 'noopener noreferrer', class: paper ? 'main' : '' }, paper ? 'Open paper' : 'Open link') : null,
-          h('button.btn', { onclick: () => setStatus(id, done ? (paper ? 'toread' : 'active') : paper ? 'read' : 'done') }, done ? null : icon('tick', 17), done ? (paper ? 'Back to reading list' : 'Make active again') : paper ? 'Mark as read' : 'Mark as finished'), statusSelect(id)))),
+          h('button.btn', { onclick: () => setStatus(id, done ? (paper ? 'toread' : 'active') : paper ? 'read' : 'done') }, done ? null : icon('tick', 17), done ? (paper ? 'Back to reading list' : 'Make active again') : paper ? 'Mark as read' : 'Mark as finished'), statusSelect(id),
+          no && !i.abstract ? h('button.btn', { disabled: asking.has(id), onclick: () => { fillPaper(id); render(); } }, asking.has(id) ? 'Getting details…' : 'Get title and abstract') : null))),
     paper ? null : h('section.nextup', {}, h('div', {}, h('span.k', {}, 'Next step'), h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => { if (!v && promote(id)) setTimeout(() => render(), 150); } }))), i.next ? h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done') : null,
       h('div.takes', {}, h('span', {}, 'Takes'), h('div.seg', { role: 'group', 'aria-label': 'How long will it take?' }, TIMES.map(([v, name]) => h('button', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name)))),
       i.next || queue(id).length ? h('div.then', {}, h('span.k', {}, 'After that'), h('div.steps', {}, queue(id).map(e => entryRow(e, 'step'))),
         addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); })) : null),
     h('div.facts', {}, fact(dueName, dateField(id, dueName)),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
-      fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link' }))),
+      fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link', after: () => { if (paper) fillPaper(id); } }))),
+    paper && i.abstract ? h('section.grp.abs', {}, h('div.gh', {}, h('h2', {}, 'Abstract')), h('div.panel', {}, editable(id, 'abstract', { label: 'abstract', multi: true, empty: 'Paste the abstract' }))) : null,
     h('div.lists', {}, groups(id).map(group)),
     h('div.acts.foot', {}, h('button.btn', { onclick: () => groupDialog(id) }, icon('plus', 17), 'Add a list'), h('button.btn.quiet', { onclick: () => remove(id, 'Entry', '#s/' + i.sec) }, 'Delete ' + (paper ? 'paper' : sec.kind === 'project' ? 'project' : 'this'))),
     log.length ? h('details', {}, h('summary', {}, `Finished steps (${log.length})`), h('ul.log', {}, log.map(l => h('li', {}, h('time', {}, dateText(l.order)), h('span', {}, rich(l.text)))))) : null];
