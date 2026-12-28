@@ -657,7 +657,7 @@ function render(focus) {
   document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : v === 'settings' ? 'Settings' : 'Home') + ' | Slate';
   if (typeof focus === 'string') document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
-addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); });
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').scrollTop = 0; $('#main').focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('#dlg').open) palette(); return; }
   if (e.key === '/' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) && !$('#dlg').open) { e.preventDefault(); palette(); } });
 /* Background: two blobs on random paths, new on every visit. The first heads for random points around the screen, sometimes
@@ -684,5 +684,6 @@ const blobs = matchMedia('(prefers-reduced-motion:reduce)').matches ? [] : blobP
 
 applyLook();
 render();
+$('#main').focus({ preventScroll: true });   // so arrow keys and space scroll the page straight away
 idle();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
