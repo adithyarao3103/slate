@@ -84,6 +84,69 @@ const ICON = {
   art: '<path d="M20 12a8 8 0 1 1-2.400-5.700M20 4v4h-4"/>' };
 function icon(name, size = 18) { const s = h('span.ic', { 'aria-hidden': 'true' }); s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`; return s; }
 
+// ---------- photos as covers ----------
+/* A photo is cropped to a square and made small, then kept apart from the rest of the data: in this browser's own
+   database, and as photos/<name>.jpg in your private repo. The project only remembers the name. */
+const PHOTOS = new Map();   // name -> { url, repo } where repo is the one it has been uploaded to
+const PIC = 'data:image/jpeg;base64,', picName = n => /^[a-z0-9]{6,40}$/.test(n || '') ? n : null;
+const photoOf = id => PHOTOS.get(picName(R[id]?.photo))?.url;
+const picDB = new Promise((ok, no) => { try { const q = indexedDB.open('slate', 1); q.onupgradeneeded = () => q.result.createObjectStore('photos'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); } catch (e) { no(e); } });
+const picStore = (mode, run) => picDB.then(db => new Promise((ok, no) => { const t = db.transaction('photos', mode), q = run(t.objectStore('photos')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error); }));
+function keepPhoto(name, val) { PHOTOS.set(name, val); return picStore('readwrite', s => s.put(val, name)); }
+async function loadPhotos() {
+  const [names, vals] = await Promise.all([picStore('readonly', s => s.getAllKeys()), picStore('readonly', s => s.getAll())]);
+  names.forEach((n, k) => { if (!PHOTOS.has(n)) PHOTOS.set(n, vals[k]); }); if (names.length) softRender();
+}
+// two colors for the page, a deep one and a light one, taken from the most colorful parts of the picture
+function photoTone(ctx, size) {
+  const d = ctx.getImageData(0, 0, size, size).data; let x = 0, y = 0, sat = 0, all = 0;
+  for (let i = 0; i < d.length; i += 4 * 97) { const [r, g, b] = [d[i], d[i + 1], d[i + 2]].map(v => v / 255), hi = Math.max(r, g, b), c = hi - Math.min(r, g, b); all++; if (c < .06) continue;
+    const t = (hi === r ? (g - b) / c : hi === g ? (b - r) / c + 2 : (r - g) / c + 4) * Math.PI / 3; x += c * Math.cos(t); y += c * Math.sin(t); sat += c; }
+  const hue = Math.atan2(y, x), s = Math.min(.62, 1.9 * sat / all);
+  const hex = l => { const f = n => { const k = (n + hue * 6 / Math.PI + 24) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
+  return hex(.36) + ',' + hex(.76);
+}
+function pickPhoto(id) {
+  const input = h('input', { type: 'file', accept: 'image/*', onchange: async () => {
+    const file = input.files[0]; if (!file) return;
+    try {
+      const img = await createImageBitmap(file, { imageOrientation: 'from-image' }), side = Math.min(img.width, img.height), size = Math.min(640, side), c = h('canvas', { width: size, height: size }), ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size); ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size); img.close();
+      const name = uid(), old = { photo: R[id].photo || null, tone: R[id].tone || null };
+      keepPhoto(name, { url: c.toDataURL('image/jpeg', .82), repo: null }).catch(() => toast('This browser could not store the photo, so it may be gone after a reload.'));
+      set(id, { photo: name, tone: photoTone(ctx, size) }, false); render();
+      toast('Photo added', 'Undo', () => { set(id, old, false); render(); });
+    } catch { toast('That picture could not be opened. Try a JPG or PNG.'); }
+  } });
+  input.click();
+}
+function coverMenu(btn, id) {
+  const has = !!R[id].photo, old = { photo: R[id].photo || null, tone: R[id].tone || null };
+  menuPop(btn, [[has ? 'Change photo' : 'Use a photo', () => pickPhoto(id)],
+    has ? ['Use a pattern', () => { set(id, { photo: null, tone: null }, false); render(); toast('Back to the pattern', 'Undo', () => { set(id, old, false); render(); }); }]
+      : ['Next pattern', () => { set(id, { cover: coverNo(id) + 1 }, false); render('art'); }]]);
+}
+const usedPhotos = () => [...new Set(all('item', i => alive(i.sec) && picName(i.photo)).map(i => i.photo))];
+const picURL = n => `/repos/${cfg.repo}/contents/photos/${n}.jpg`, picTries = {};
+async function sendPhotos() {   // before the data, so that other devices find the photo when they hear about it
+  for (const n of usedPhotos()) {
+    const p = PHOTOS.get(n); if (!p || p.repo === cfg.repo) continue;
+    const res = await gh(picURL(n), { method: 'PUT', body: JSON.stringify({ message: 'Add a photo from Slate', content: p.url.slice(PIC.length) }) });
+    if (res.ok || res.status === 422) await keepPhoto(n, { ...p, repo: cfg.repo }).catch(() => {});   // 422: it is already there
+  }
+}
+async function fetchPhotos() {
+  let got = false;
+  for (const n of usedPhotos()) {
+    if (PHOTOS.has(n) || (picTries[n] = (picTries[n] || 0) + 1) > 5) continue;
+    const res = await gh(picURL(n)); if (!res.ok) continue;
+    const c = ((await res.json()).content || '').replace(/\s/g, ''); if (!/^[A-Za-z0-9+/=]+$/.test(c)) continue;
+    await keepPhoto(n, { url: PIC + c, repo: cfg.repo }).catch(() => {}); got = true;
+  }
+  if (got) softRender();
+}
+
 // ---------- cover art ----------
 // Ten drawings and ten colour sets: [background, main, second, glow used for the app background, accent]
 const INKS = [['#e4512b', '#ffe9d2', '#1d2350', '#b23a1a', '#ff9670'], ['#143f9e', '#9ad6ff', '#ffffff', '#1c56c8', '#8ccbff'], ['#0f5e4c', '#f5d565', '#e9faf2', '#12806a', '#7fe0c0'], ['#5b2aa3', '#ffa3cf', '#ffffff', '#6f35c4', '#d3a8ff'], ['#d41f5a', '#ffd5e0', '#2c0819', '#b01a4c', '#ff8fb2'],
@@ -117,10 +180,12 @@ function coverNo(id) {
   const l = Object.entries(R).filter(([, r]) => r.t === 'item' && r.sec === i.sec).sort((a, b) => (a[1].order || 0) - (b[1].order || 0) || (a[0] < b[0] ? -1 : 1));
   return l.findIndex(([k]) => k === id) + { project: 0, paper: 23, prep: 46 }[R[i.sec]?.kind || 'project'];
 }
-const inks = id => { const n = coverNo(id); return INKS[(n + 3 * Math.floor(n / 10)) % 10]; };
+const inks = id => { const t = photoOf(id) && /^#[0-9a-f]{6},#[0-9a-f]{6}$/.test(R[id].tone || '') ? R[id].tone.split(',') : null; if (t) return [t[0], '#fff', '#fff', ...t]; const n = coverNo(id); return INKS[(n + 3 * Math.floor(n / 10)) % 10]; };
 // Covers are clear panes like the rest of the page: fine lines, and the project's colour only as a faint glow behind them
 let glassNo = 0;
 function cover(id, cls = '') {
+  const pic = photoOf(id);
+  if (pic) return h('span.cover.photo', { class: cls, style: `--light:${inks(id)[4]};--deep:${inks(id)[3]}`, 'aria-hidden': 'true' }, h('img', { src: pic, alt: '', draggable: 'false' }));
   const n = coverNo(id) % 10, [, , , deep, light] = inks(id), k = 'g' + ++glassNo, thumb = cls.includes('th'), s = h('span.cover', { class: cls, style: `--light:${light};--deep:${deep}`, 'aria-hidden': 'true' });
   const line = thumb ? 1.15 : .42, dot = thumb ? 1 : .68;   // small covers need heavier lines to stay readable
   const art = DRAW[n]('A', 'B')
@@ -540,7 +605,7 @@ function itemView(id) {
       h('button.x', { 'aria-label': 'Delete group ' + g.name, onclick: () => remove(g.id, 'Group') }, icon('close', 16))),
     h('div.panel', {}, l.sort((a, b) => check ? !!a.done - !!b.done : 0).map(e => entryRow(e, g.kind, paper ? null : id)),
       addLine('g' + g.id, check ? 'Add one' : 'Add a note, $maths$ works', v => { add({ t: 'entry', group: g.id, text: v }); render('g' + g.id); }))); };
-  return [h('header.album', {}, h('div.pict', {}, cover(id), h('button.round.swap', { 'aria-label': 'Change cover', title: 'Change cover', onclick: () => { set(id, { cover: coverNo(id) + 1 }, false); render(); } }, icon('art', 17))),
+  return [h('header.album', {}, h('div.pict', {}, cover(id), h('button.round.swap', { 'aria-label': 'Change cover', title: 'Change cover', 'data-key': 'art', 'aria-haspopup': 'menu', onclick: e => coverMenu(e.currentTarget, id) }, icon('art', 17))),
       h('div.meta', {}, h('a.in', { href: '#s/' + i.sec }, sec.name), h('h1', {}, editable(id, 'title', { label: 'title', required: 'Untitled', empty: 'Untitled' })),
         h('div.stands', {}, editable(id, 'stands', { label: paper ? 'reason' : 'where it stands', multi: true, empty: paper ? 'Why do you want to read this?' : 'Where does it stand? One line for future you' })),
         h('div.acts', {}, link ? h('a.btn', { href: link, target: '_blank', rel: 'noopener noreferrer', class: paper ? 'main' : '' }, paper ? 'Open paper' : 'Open link') : null,
@@ -679,7 +744,8 @@ function syncDialog() {
   const err = h('p.err', { role: 'alert' }, sync.state === 'error' ? sync.msg : '');
   const ext = (href, t) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t);
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
-    try { const d = JSON.parse(await file.files[0].text()), r = check(d.records); const n = Object.keys(r).length; R = merge({}, R, r); save(); closeDlg(); render(); toast(`Imported ${n} records`); }
+    try { const d = JSON.parse(await file.files[0].text()), r = check(d.records); const n = Object.keys(r).length; for (const [k, u] of Object.entries(d.photos || {})) if (picName(k) && typeof u === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u) && !PHOTOS.has(k)) keepPhoto(k, { url: u, repo: null }).catch(() => {});
+      R = merge({}, R, r); save(); closeDlg(); render(); toast(`Imported ${n} records`); }
     catch { err.textContent = 'That file is not a Slate backup. Choose a .json file downloaded from here.'; } } });
   const backup = h('div.acts', {}, h('button.btn', { type: 'button', onclick: download }, 'Download a backup'), h('button.btn', { type: 'button', onclick: () => file.click() }, 'Import a file'), file, h('button.btn', { type: 'button', onclick: closeDlg }, 'Close'));
   if (cfg) return dialog(h('h2', {}, 'Sync'), h('p', {}, 'This device saves to data.json in ', ext('https://github.com/' + cfg.repo, cfg.repo), '.'), err,
@@ -698,7 +764,7 @@ function syncDialog() {
     h('label.field', {}, h('span', {}, 'Private repo'), repo), h('label.field', {}, h('span', {}, 'Access token'), token), err, h('div.acts', {}, btn)), backup);
 }
 function download() {
-  const a = h('a', { href: URL.createObjectURL(new Blob([pack(R)], { type: 'application/json' })), download: 'slate-backup-' + new Date().toISOString().slice(0, 10) + '.json' });
+  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ ...JSON.parse(pack(R)), photos: Object.fromEntries(usedPhotos().filter(n => PHOTOS.has(n)).map(n => [n, PHOTOS.get(n).url])) })], { type: 'application/json' })), download: 'slate-backup-' + new Date().toISOString().slice(0, 10) + '.json' });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
@@ -754,6 +820,7 @@ async function syncNow() {
   if (busy) { again = true; return; }
   busy = true; clearTimeout(timer); sync.state = 'busy'; drawSync();
   try {
+    await sendPhotos();
     const url = `/repos/${cfg.repo}/contents/data.json`;
     for (let n = 0; ; n++) {
       const got = await gh(url); let remote = {}, sha;
@@ -772,6 +839,7 @@ async function syncNow() {
       }
       base = JSON.parse(now); LS.set('base', base); break;
     }
+    await fetchPhotos();
     sync = { state: 'ok', msg: '', at: Date.now() }; LS.set('at', sync.at);
   } catch (e) { sync = { ...sync, state: e.offline ? 'offline' : 'error', msg: e.message }; }
   busy = false; 
@@ -844,6 +912,7 @@ const blobs = matchMedia('(prefers-reduced-motion:reduce)').matches ? [] : blobP
   setTimeout(() => have ? toast('This one is already in your list') : toast('Added to ' + R[sec].name, 'Undo', () => { set(id, { del: true }); go('#s/' + sec); }));
 })();
 if (navigator.standalone) document.documentElement.classList.add('ios-app');   // installed on an iPad or iPhone
+loadPhotos().catch(() => {});
 applyLook();
 render();
 $('#main').focus({ preventScroll: true });   // so arrow keys and space scroll the page straight away

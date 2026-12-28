@@ -26,6 +26,7 @@ With many projects running, the hard part is picking one up again after three we
 - **Next step first.** Choose 30 minutes, 2 hours or a full day, and get one thing to do. Press *Something else* for another.
 - **Projects** with to-dos, calculations and results. Add your own lists, drag to reorder, and turn any to-do into the next step.
 - **LaTeX everywhere.** Write `$E = mc^2$` in a title, a note or a result.
+- **Covers.** Every project gets a pattern drawn for it, or use your own photo. The page colors then follow the photo.
 - **Papers to read.** Paste an arXiv number and the link is added for you. On Android, share a paper straight to Slate.
 - **Your own sections**, such as a journal club or a talk, each entry with a date and a checklist.
 - **Works offline** on laptop, tablet and phone, and syncs when you are back online.
