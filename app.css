@@ -138,6 +138,21 @@ input[type=checkbox]:checked::after{content:"";position:absolute;left:.36rem;top
 #bar .cover.th{width:3.125rem;border-radius:6px}
 #tabs{display:none}
 
+/* settings */
+.sets{padding:.25rem 1.125rem;max-width:56rem}
+.set{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1.5rem;padding:.8125rem 0;min-height:3.75rem}.set+.set{border-top:1px solid rgba(var(--g),.08)}
+.set b{font-weight:600}.set p{color:var(--soft);font-size:.875rem}.val{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;max-width:100%}
+.val output{min-width:3rem;text-align:right;color:var(--soft);font-variant-numeric:tabular-nums}
+input[type=range]{width:12rem;max-width:60vw;accent-color:var(--on)}
+input[type=color]{width:2.75rem;height:2.25rem;padding:.1875rem;border:0;border-radius:8px;background:rgba(var(--g),.14);cursor:pointer}
+input.switch{width:2.625rem;height:1.5rem;border:0;border-radius:99px!important;background:rgba(var(--g),.24);margin:0;transition:background .15s}
+input.switch:checked{background:var(--on)}
+input.switch::after,input.switch:checked::after{content:"";position:absolute;left:.1875rem;top:.1875rem;width:1.125rem;height:1.125rem;border:0;border-radius:50%;background:#fff;transform:none;transition:transform .15s}
+input.switch:checked::after{background:var(--on-ink);transform:translateX(1.125rem)}
+.code{display:block;width:100%;max-width:56rem;font:400 .8438rem/1.6 ui-monospace,"Cascadia Code",Menlo,Consolas,monospace;background:rgba(var(--g),.06);border:0;border-radius:14px;padding:1rem 1.125rem;tab-size:2}
+textarea.code{resize:vertical;min-height:12rem}textarea.code:focus{outline:2px solid rgba(var(--g),.45)}
+pre.code{margin:.25rem 0 0;max-height:24rem;overflow:auto;color:var(--soft)}
+.hint{color:var(--soft);font-size:.875rem;margin-top:.625rem;max-width:56rem}
 /* dialogs and messages */
 dialog{border:0;border-radius:16px;padding:1.5rem;width:min(31rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 1.5rem);background:var(--solid);color:var(--ink);box-shadow:0 24px 80px #0009,inset 0 0 0 1px rgba(var(--g),.09)}
 dialog::backdrop{background:#0009}

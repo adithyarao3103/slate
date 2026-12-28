@@ -75,6 +75,7 @@ function h(tag, props, ...kids) {
 }
 const $ = s => document.querySelector(s);
 const ICON = {
+  gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',
   now: '<path d="M4 11 12 4l8 7v8.500a1 1 0 0 1-1 1h-4.500V15h-5v5.500H5a1 1 0 0 1-1-1z"/>', project: '<path d="m12 4 8 4.200-8 4.200-8-4.200z"/><path d="m4.500 12.400 7.500 3.900 7.500-3.900M4.500 16.400 12 20.300l7.500-3.900"/>',
   paper: '<path d="M12 6.500C10 5 7 4.600 4 5v13.500c3-.4 6 0 8 1.500 2-1.500 5-1.900 8-1.500V5c-3-.4-6 0-8 1.500zM12 6.500V20"/>', prep: '<rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>',
   plus: '<path d="M12 5.500v13M5.500 12h13"/>', search: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/>', menu: '<path d="M5 7h14M5 12h14M5 17h14"/>', back: '<path d="m14 6-6 6 6 6"/>', fwd: '<path d="m10 6 6 6-6 6"/>',
@@ -193,8 +194,36 @@ function toast(text, action, fn) {
 }
 
 // ---------- navigation ----------
-const theme = () => LS.get('theme') || 'dark';
-const applyTheme = () => { document.documentElement.dataset.theme = theme(); };
+/* The look is one record called "look", so it syncs like everything else. An empty value means "use the default". */
+const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', nobar: false, css: '' };
+const look = () => Object.fromEntries(Object.entries(LOOK).map(([k, v]) => [k, R.look?.[k] ?? (k === 'mode' && LS.get('theme') || v)]));
+const safeMode = new URLSearchParams(location.search).has('safe');   // add ?safe to the address to open the app without your own CSS
+const hexOk = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : null;
+const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 100));
+function setLook(patch) {
+  if (!R.look) R.look = { t: 'pref', m: 0 };
+  Object.assign(R.look, patch, { m: Date.now() }); save(); applyLook(); drawBar();
+}
+const styleTag = id => document.getElementById(id) || document.head.appendChild(h('style', { id }));
+function applyLook() {
+  const l = look(), dark = l.mode === 'dark' || (l.mode === 'system' && matchMedia('(prefers-color-scheme:dark)').matches), g = num(l.glow, 1, 200) / 100, k = num(l.covers, 70, 160) / 100;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const css = [`html{font-size:${num(l.size, 80, 130)}%}`, `:root{--glow:${(.54 * g).toFixed(2)}}:root[data-theme=light]{--glow:${(.17 * g).toFixed(2)}}`];
+  if (k !== 1) css.push(`.strip{grid-auto-columns:calc(clamp(8.75rem,13.5vw,11.5rem)*${k})}.tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,min(${(10.5 * k).toFixed(2)}rem,42vw)),1fr))}`);
+  const font = { system: 'system-ui,sans-serif', serif: '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif', mono: 'ui-monospace,"Cascadia Code",Menlo,Consolas,monospace' }[l.font];
+  if (font) css.push(`body{font-family:${font}}`);
+  if (l.bg === 'plain') css.push('#amb i{display:none}');
+  if (l.still) css.push('#amb i{animation:none}');
+  if (l.nobar) css.push('#bar{display:none!important}:root{--barh:0rem!important}');
+  if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.row,.chip,.btn,.find,nav a,nav button,dialog,select,input,.tile.first .pict{border-radius:0!important}');
+  if (l.corners === 'round') css.push('.cover{border-radius:20px}.cover.th{border-radius:10px!important}.panel,.nextup{border-radius:24px}.row{border-radius:16px}.chip,nav a,nav button{border-radius:99px}dialog{border-radius:28px}');
+  const b = hexOk(l.button);
+  if (b) { const [x, y, z] = [1, 3, 5].map(n => parseInt(b.slice(n, n + 2), 16)); css.push(`:root,:root[data-theme=light]{--on:${b};--on-ink:${x * .299 + y * .587 + z * .114 > 150 ? '#141217' : '#fff'}}`); }
+  const st = styleTag('look-css'), mine = styleTag('my-css'), text = safeMode ? '' : l.css;
+  if (st.textContent !== css.join('\n')) st.textContent = css.join('\n');
+  if (mine.textContent !== text) mine.textContent = text;
+}
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', applyLook);
 function drawNav() {
   const cur = location.hash || '#now', curSec = cur.startsWith('#i/') ? '#s/' + R[cur.slice(3)]?.sec : cur, open = $('#nav').classList.contains('open');
   const link = (href, ic, name, n) => h('a', { href, 'aria-current': curSec === href ? 'page' : null, onclick: () => menu(false) }, icon(ic, 19), h('span.name', {}, name), n ? h('span.n', {}, n) : null);
@@ -205,7 +234,7 @@ function drawNav() {
     ...secs.map(s => link('#s/' + s.id, s.kind, s.name, items(s.id).filter(i => !['done', 'paused', 'read'].includes(i.status)).length)),
     h('button', { onclick: () => sectionDialog() }, icon('plus', 19), 'New section'),
     recent.length ? h('div.recent', {}, h('p', {}, 'Recent'), recent.map(i => h('a', { href: '#i/' + i.id, class: 'mini', 'aria-current': cur === '#i/' + i.id ? 'page' : null, onclick: () => menu(false) }, emblem(i.id), h('span.name', {}, i.title)))) : '',
-    h('div.low', {}, h('button', { onclick: () => { LS.set('theme', theme() === 'dark' ? 'light' : 'dark'); applyTheme(); drawNav(); } }, icon('theme', 19), theme() === 'dark' ? 'Light mode' : 'Dark mode'),
+    h('div.low', {}, link('#settings', 'gear', 'Settings'),
       h('button', { id: 'sync', onclick: syncDialog })));
   $('#tabs').replaceChildren(...[['#now', 'now', 'Home'], ...secs.slice(0, 2).map(s => ['#s/' + s.id, s.kind, s.name.length > 10 ? s.name.split(' ')[0] : s.name])].map(([href, ic, name]) =>
       h('a', { href, 'aria-current': curSec === href && !open ? 'page' : null, onclick: () => { menu(false); if (location.hash === href) scrollTo(0, 0); } }, icon(ic, 22), h('span', {}, name))),
@@ -255,7 +284,7 @@ function askNext(id) {
 }
 function drawBar() {
   const id = current(), bar = $('#bar'), root = document.documentElement.style, page = location.hash.startsWith('#i/') && alive(location.hash.slice(3)) ? location.hash.slice(3) : id;
-  const glow = page ? inks(page) : INKS[7];
+  const l = look(), one = l.bg === 'color' && hexOk(l.color), glow = one ? [one, '', '', one] : page ? inks(page) : INKS[7];
   root.setProperty('--g1', glow[3]); root.setProperty('--g2', ['#f1b52f', '#e8e2d6', '#c8b7ff'].includes(glow[0]) ? glow[3] : glow[0]); // pale covers would wash out the text root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
   const i = id && R[id];
   bar.hidden = location.hash.startsWith('#i/');   // a project page has its own Done button
@@ -364,6 +393,55 @@ function itemView(id) {
     log.length ? h('details', {}, h('summary', {}, `Finished steps (${log.length})`), h('ul.log', {}, log.map(l => h('li', {}, h('time', {}, dateText(l.order)), h('span', {}, rich(l.text)))))) : null];
 }
 
+// ---------- settings ----------
+const HELP = `:root            --g1, --g2 background colors, --ink text, --soft and --faint
+                 quieter text, --bg base, --on main button, --barh bar height
+nav              sidebar            .topbar   back, forward and search
+.shelf           a titled block     .strip    a sideways row of covers
+.tile            one cover card     .cover    the cover itself
+.row             one list row       .panel    box around a list
+.album           top of a project   .nextup   next step box
+.btn, .btn.main  buttons            .chip     small choice buttons
+#bar             bottom bar         #amb      colored background`;
+const EXAMPLE = `/* Example: change anything here */
+.tile .cover { border-radius: 50%; }
+h2 { letter-spacing: 0; }
+.panel { border: 1px solid rgba(var(--g), .15); }
+`;
+function settingsView() {
+  const l = look();
+  const line = (name, note, ...el) => h('div.set', {}, h('div', {}, h('b', {}, name), note ? h('p', {}, note) : null), h('div.val', {}, el));
+  const choose = (key, name, opts) => h('div.chips', { role: 'group', 'aria-label': name }, opts.map(([v, t]) => h('button.chip', { 'aria-pressed': String(l[key] === v), 'data-key': key + v, onclick: () => { setLook({ [key]: v }); render(key + v); } }, t)));
+  const slide = (key, name, min, max) => { const out = h('output', {}, l[key] + '%'), i = h('input', { type: 'range', min, max, step: 5, 'aria-label': name, oninput: () => { out.textContent = i.value + '%'; setLook({ [key]: Number(i.value) }); } }); i.value = l[key]; return [i, out]; };
+  const flip = (key, name, invert) => { const i = h('input.switch', { type: 'checkbox', role: 'switch', checked: invert ? !l[key] : !!l[key], 'aria-label': name, onchange: () => setLook({ [key]: invert ? !i.checked : i.checked }) }); return i; };
+  const color = (key, name, start) => { const i = h('input', { type: 'color', value: hexOk(l[key]) || start, 'aria-label': name, oninput: () => setLook({ [key]: i.value }) }); return i; };
+  const note = h('p.hint', { role: 'status' });
+  const say = () => { const t = ta.value.replace(/\/\*[\s\S]*?\*\//g, ''), d = t.split('{').length - t.split('}').length; note.textContent = safeMode ? 'Safe mode: your CSS is switched off while ?safe is in the address.' : d > 0 ? 'A closing } is missing, so some rules may not apply.' : d < 0 ? 'There is one } too many, so some rules may not apply.' : ''; };
+  const ta = h('textarea.code', { spellcheck: 'false', autocapitalize: 'none', rows: 14, 'aria-label': 'Your CSS', placeholder: '.tile .cover { border-radius: 50%; }', oninput: () => { setLook({ css: ta.value }); say(); } });
+  ta.value = l.css; say();
+  const full = h('pre.code', {}, 'Loading…');
+  const reset = () => { const old = R.look && { ...R.look }; if (!old) return toast('Everything is already at its default.'); LS.del('theme'); setLook(Object.fromEntries(Object.keys(LOOK).map(k => [k, null]))); render(); toast('Look reset', 'Undo', () => { setLook(old); render(); }); };
+  return [h('div.head', {}, h('h1', {}, 'Settings'), h('button.btn', { onclick: reset }, 'Reset the look')),
+    block('Look', 'Changes apply right away and sync to your other devices', h('div.panel.sets', {},
+      line('Mode', '', choose('mode', 'Mode', [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match device']])),
+      line('Background', 'Where its color comes from', choose('bg', 'Background', [['cover', 'Project cover'], ['color', 'One color'], ['plain', 'None']]), l.bg === 'color' ? color('color', 'Background color', LOOK.color) : null),
+      l.bg === 'plain' ? null : line('Background strength', '', slide('glow', 'Background strength', 10, 180)),
+      l.bg === 'plain' ? null : line('Moving background', '', flip('still', 'Moving background', true)),
+      line('Main buttons', 'Color of buttons like Done', l.button ? [color('button', 'Main button color', '#f6f4f8'), h('button.chip', { onclick: () => { setLook({ button: null }); render(); } }, 'Use default')] : h('button.chip', { onclick: () => { setLook({ button: '#7fe3da' }); render(); } }, 'Pick a color')),
+      line('Font', '', choose('font', 'Font', [['geist', 'Geist'], ['system', 'Device font'], ['serif', 'Serif'], ['mono', 'Mono']])),
+      line('Text size', '', slide('size', 'Text size', 80, 130)),
+      line('Cover size', '', slide('covers', 'Cover size', 70, 160)),
+      line('Corners', '', choose('corners', 'Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])),
+      line('Bottom bar', 'Shows a next step you could do', flip('nobar', 'Bottom bar', true)))),
+    block('Your own CSS', 'Added on top of the app’s style sheet, live as you type', ta, note,
+      h('div.acts', { style: 'margin-top:.75rem' }, h('button.btn', { onclick: () => { ta.value += (ta.value.trim() ? '\n\n' : '') + EXAMPLE; ta.dispatchEvent(new Event('input')); ta.focus(); } }, 'Insert an example'),
+        h('button.btn', { onclick: () => { const old = ta.value; if (!old) return; ta.value = ''; setLook({ css: '' }); say(); toast('CSS cleared', 'Undo', () => { setLook({ css: old }); render(); }); } }, 'Clear')),
+      h('details', {}, h('summary', {}, 'Names you can use'), h('pre.code', {}, HELP)),
+      h('details', { ontoggle: async e => { if (e.target.open && full.textContent === 'Loading…') try { full.textContent = await (await fetch('app.css')).text(); } catch { full.textContent = 'This shows once the app is opened from its web address.'; } } }, h('summary', {}, 'The app’s full style sheet'), full),
+      h('p.hint', {}, 'If your CSS ever makes the app unusable, open it with ?safe at the end of the address, before any #. Your CSS is then switched off so you can fix it here.')),
+    block('Data', null, h('div.panel.sets', {}, line('Sync and backup', cfg ? 'Saving to ' + cfg.repo : 'Only saved on this device', h('button.btn', { onclick: syncDialog }, 'Open'))))];
+}
+
 // ---------- command bar: search everything, or add something ----------
 function palette() {
   let sel = 0, opts = [];
@@ -456,7 +534,7 @@ const stable = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !A
 const pack = r => JSON.stringify({ app: 'slate', version: 1, records: JSON.parse(stable(r)) }, null, 1);
 function check(r) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) throw Error('bad data');
-  for (const x of Object.values(r)) if (!x || !['section', 'item', 'group', 'entry', 'log'].includes(x.t)) throw Error('bad data');
+  for (const x of Object.values(r)) if (!x || !['section', 'item', 'group', 'entry', 'log', 'pref'].includes(x.t)) throw Error('bad data');
   return r;
 }
 /* Three-way merge, field by field. A field changed on only one side keeps that change.
@@ -546,17 +624,17 @@ function render(focus) {
   pending = false;
   const [v, id] = (location.hash || '#now').slice(1).split('/');
   const open = [...document.querySelectorAll('main details')].map(d => d.open);
-  $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : nowView()).flat(Infinity).filter(Boolean));
+  $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : v === 'settings' ? settingsView() : nowView()).flat(Infinity).filter(Boolean));
   if (v + id === render.last) document.querySelectorAll('main details').forEach((d, k) => { d.open = !!open[k]; });
   render.last = v + id;
-  drawNav(); drawBar();
-  document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : 'Home') + ' | Slate';
+  applyLook(); drawNav(); drawBar();
+  document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : v === 'settings' ? 'Settings' : 'Home') + ' | Slate';
   if (typeof focus === 'string') document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('#dlg').open) palette(); return; }
   if (e.key === '/' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) && !$('#dlg').open) { e.preventDefault(); palette(); } });
-applyTheme();
+applyLook();
 render();
 idle();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
