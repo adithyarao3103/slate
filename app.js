@@ -117,18 +117,18 @@ function coverNo(id) {
   return l.findIndex(([k]) => k === id) + { project: 0, paper: 23, prep: 46 }[R[i.sec]?.kind || 'project'];
 }
 const inks = id => { const n = coverNo(id); return INKS[(n + 3 * Math.floor(n / 10)) % 10]; };
-// Covers are tinted glass: a see-through base, soft light behind, then the drawing in translucent strokes and a sheen on top
+// Covers are clear panes like the rest of the page: fine lines, and the project's colour only as a faint glow behind them
 let glassNo = 0;
 function cover(id, cls = '') {
-  const n = coverNo(id) % 10, [hue, , , deep, light] = inks(id), k = 'g' + ++glassNo, s = h('span.cover', { class: cls, 'aria-hidden': 'true' });
-  const stops = l => l.map(([o, c, v]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${v}"/>`).join('');
-  const lin = (name, l) => `<linearGradient id="${k + name}" gradientUnits="userSpaceOnUse" x1="8" y1="4" x2="92" y2="98">${stops(l)}</linearGradient>`;
-  const rad = (name, x, y, r, l) => `<radialGradient id="${k + name}" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${r}">${stops(l)}</radialGradient>`;
-  const u = name => `url(#${k + name})`, box = f => `<rect width="100" height="100" fill="${f}"/>`, art = (x, y) => DRAW[n](x, y);
-  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs>${
-    lin('b', [[0, deep, .62], [1, '#0b0910', .62]])}${rad('l', 22 + n * 5, 14, 78, [[0, light, .62], [.5, hue, .3], [1, hue, 0]])}${rad('m', 92 - n * 4, 104, 70, [[0, hue, .85], [1, hue, 0]])}${
-    lin('w', [[0, '#fff', .96], [.55, '#fff', .62], [1, light, .4]])}${lin('t', [[0, light, .5], [1, light, .95]])}${lin('s', [[0, '#fff', .3], [.38, '#fff', .05], [.4, '#fff', 0]])}</defs>${
-    box(u('b')) + box(u('l')) + box(u('m'))}${cls.includes('th') ? '' : `<g transform="translate(1.200 2.200)" opacity=".2">${art('#000', '#000')}</g>`}${art(u('w'), u('t'))}${box(u('s'))}</svg>`;
+  const n = coverNo(id) % 10, [, , , deep, light] = inks(id), k = 'g' + ++glassNo, thumb = cls.includes('th'), s = h('span.cover', { class: cls, style: `--light:${light};--deep:${deep}`, 'aria-hidden': 'true' });
+  const line = thumb ? 1.15 : .5, dot = thumb ? 1 : .68;   // small covers need heavier lines to stay readable
+  const art = DRAW[n]('A', 'B')
+    .replace(/stroke-width="([\d.]+)"/g, (_, w) => `stroke-width="${Math.max(thumb ? 1.6 : .55, w * line).toFixed(2)}"`)
+    .replace(/(<circle[^>]*? r=")([\d.]+)("[^>]*? fill=)/g, (_, x, r, y) => x + (r * dot).toFixed(2) + y)
+    .replace(/fill="([AB])"\/?>/g, (m, c, at, all) => all.lastIndexOf('<path', at) > all.lastIndexOf('<circle', at) ? `style="fill:var(--c${c});fill-opacity:.16;stroke:var(--c${c})" stroke-width="${thumb ? 2 : .8}"/>` : `style="fill:var(--c${c})"/>`)
+    .replace(/fill="([AB])" opacity/g, `style="fill:var(--c$1);fill-opacity:.2;stroke:var(--c$1)" stroke-width="${thumb ? 2 : .8}" opacity`)
+    .replace(/stroke="([AB])"/g, 'style="stroke:var(--c$1)"');
+  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><radialGradient id="${k}" gradientUnits="userSpaceOnUse" cx="${20 + n * 7}" cy="104" r="105"><stop offset="0" stop-color="${light}" stop-opacity=".5"/><stop offset=".45" stop-color="${light}" stop-opacity=".17"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></radialGradient></defs><rect class="tint" width="100" height="100" fill="url(#${k})"/><g transform="translate(50 50) scale(${thumb ? .86 : .78}) translate(-50 -50)">${art}</g></svg>`;
   return s;
 }
 const emblem = id => cover(id, 'th');
