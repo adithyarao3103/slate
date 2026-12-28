@@ -330,3 +330,29 @@ nav.open{padding-top:calc(var(--top) + 1rem)}
 .cover.photo img{display:block;position:relative;width:100%;height:100%;object-fit:cover}
 :root[data-style=eink] .cover.photo img{filter:grayscale(1) contrast(1.12)}
 @media (hover:none){.swap{opacity:1}}
+
+/* home: every step that fits */
+.hero.jobs{display:block}.jobs .gh{margin-bottom:.375rem}.jobs ul{list-style:none;margin:0;padding:0}
+.job{display:flex;align-items:center;gap:.9375rem;padding:.75rem 0;position:relative}.job+.job{border-top:1px solid rgba(var(--g),.09)}
+.job input[type=checkbox]{z-index:1;margin:0}.jobpic .cover.th{width:3.25rem;border-radius:9px}
+.jobtext{flex:1;min-width:0}.what{display:block;font-size:1.125rem;font-weight:600;line-height:1.3;letter-spacing:-.014em;overflow-wrap:anywhere}.what::after{content:"";position:absolute;inset:0}.job:hover .what{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
+.job .from{margin-top:.1875rem;flex-wrap:wrap;gap:0 .75rem}.more-steps{color:var(--faint)}
+.jobside{display:flex;align-items:center;gap:.75rem;position:relative;z-index:1;flex:none;font-size:.875rem}
+.timetag{border:0;border-radius:8px;background:rgba(var(--g),.09);font-size:.8125rem;font-weight:500;padding:.25rem .625rem;white-space:nowrap}.timetag:hover{background:rgba(var(--g),.17)}.timetag.unset{background:none;color:var(--faint)}
+.longer{border:0;background:none;padding:.625rem 0 .125rem;color:var(--soft);font-size:.875rem;text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px}.longer:hover{color:var(--ink)}
+.first{align-items:start}details.none{margin-top:1.25rem}
+/* project: the steps that follow */
+.then{flex:1 0 100%;border-top:1px solid rgba(var(--g),.1);padding-top:.875rem}.steps{counter-reset:s 1}.steps .ent{counter-increment:s;align-items:center}.no{flex:none;width:1.25rem;color:var(--faint);font-variant-numeric:tabular-nums;text-align:center}.no::before{content:counter(s)}
+@media (max-width:52rem){.job{flex-wrap:wrap;gap:.75rem;align-items:flex-start}.job input[type=checkbox]{margin-top:.75rem}.jobpic .cover.th{width:2.75rem}.what{font-size:1.0625rem}.jobside{width:100%;padding-left:5.75rem;margin-top:-.375rem}.jobside .timetag{margin-left:-.625rem}.jobside .timetag:not(.unset){margin-left:0}}
+
+/* repeating reminders */
+.sidecol{display:grid;gap:1rem;min-width:0}.repeats details{margin-top:.25rem}.repeats summary{font-size:.875rem;font-weight:500;margin:0}
+.rep{align-items:flex-start}.reptext{flex:1;min-width:0;border:0;background:none;padding:0;text-align:left;overflow-wrap:anywhere}.reptext small{display:block;color:var(--faint);font-size:.8125rem;line-height:1.35}.reptext:hover span{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
+.rep:not(.now) .reptext>span,.repdue{color:var(--soft)}.repdue{flex:none;font-size:.8125rem;padding-top:.125rem}.repdue.soon{color:var(--alert)}.rep .always{opacity:1!important}
+.addrep{display:flex;align-items:center;gap:.6875rem;border:0;background:none;padding:.375rem 0;min-height:2.5rem;color:var(--faint);text-align:left}.addrep .ic{width:1.25rem;display:grid;place-items:center}.addrep:hover{color:var(--ink)}
+.repeats .chips{margin-bottom:.25rem}.pairs{display:flex;flex-wrap:wrap;gap:0 1.5rem}.pairs .field{flex:1 1 10rem}
+input[type=time]{background:rgba(var(--g),.1);border:0;border-radius:1.25rem;padding:.25rem .875rem;min-height:2.25rem;font-variant-numeric:tabular-nums}
+:root[data-theme=dark] input[type=time]{color-scheme:dark}:root[data-theme=light] input[type=time]{color-scheme:light}
+/* home list on phones: time sits under the text */
+@media (max-width:52rem){.job{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:.375rem .75rem;align-items:start}.jobside{grid-column:3;width:auto;padding:0;margin:0!important}.jobside .timetag.unset{padding-left:0}.home .seg button{white-space:nowrap}}
+.sidecol{grid-template-columns:minmax(0,1fr)}.sidecol>*{min-width:0}.repeats .chips,dialog .chips{flex-wrap:wrap}

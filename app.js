@@ -244,7 +244,7 @@ function editable(id, field, o = {}) {
       onblur: () => {
         const v = ta.value.trim();
         if (!v && o.required) set(id, { [field]: before || o.required }); else if (v !== (R[id]?.[field] || '')) set(id, { [field]: v });
-        show();
+        show(); o.after?.(v);
       },
       onkeydown: e => {
         if (e.isComposing) return;
@@ -383,33 +383,45 @@ function drawSync() {
 const topbar = () => h('div.topbar', {}, h('button.round', { 'aria-label': 'Back', onclick: () => history.back() }, icon('back', 20)), h('button.round', { 'aria-label': 'Forward', onclick: () => history.forward() }, icon('fwd', 20)),
   h('button.find', { onclick: palette }, icon('search'), h('span', {}, 'Search, or add something'), h('kbd', {}, /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K')));
 
-// ---------- which next step to suggest ----------
-const TIMES = [[30, '30 minutes'], [120, '2 hours'], [480, 'Full day']];
-let have = LS.get('time') || 120, skipped = [];
-let picked = null;   // the project chosen with “Something else”
+// ---------- next steps ----------
+/* A project has one next step (its "next" text) and, behind it, a line of steps that follow. Those are ordinary entries
+   in a group called "next:<project>", so they sync, reorder and delete like any other line. */
+const TIMES = [[30, '30 minutes'], [120, '2 hours'], [480, 'Full day']], ANY = 1e6;
+let have = LS.get('time') || 120;
+const queue = id => entries('next:' + id);
+const workable = i => i.status === 'active' && alive(i.sec) && R[i.sec].kind !== 'paper';
 function candidates() {
-  const list = all('item', i => alive(i.sec) && i.status === 'active' && R[i.sec].kind !== 'paper');
-  const urgent = i => i.due && daysTo(i.due) <= 7 ? 0 : 1;
+  const list = all('item', workable), urgent = i => i.due && daysTo(i.due) <= 7 ? 0 : 1;
+  // what is due soon comes first, then the longest step that fits, then the project left alone the longest
   const fits = list.filter(i => i.next && !i.wait && (i.time || 0) <= have)
     .sort((a, b) => urgent(a) - urgent(b) || (urgent(a) ? 0 : a.due < b.due ? -1 : 1) || (b.time || 0) - (a.time || 0) || (a.touched || 0) - (b.touched || 0));
   return { list, fits };
 }
-const current = () => { const { fits } = candidates(); return (fits.find(i => i.id === picked) || fits[0])?.id || null; };
-function skip() {
-  const id = current(), l = candidates().fits.filter(i => i.id !== id);
-  skipped.push(id); let left = l.filter(i => !skipped.includes(i.id)); if (!left.length) { skipped = [id]; left = l; }
-  if (!left.length) return toast('Nothing else fits that time.');
-  picked = left[0].id; render('skip');
+const current = () => candidates().fits[0]?.id || null;
+function addStep(id, text, time = null) {   // the first one becomes the next step, later ones line up behind it
+  if (!R[id].next && !queue(id).length) set(id, { next: text, time }); else add({ t: 'entry', group: 'next:' + id, item: id, text, time });
+}
+function promote(id) {   // the step after this one moves up
+  const q = queue(id)[0]; if (!q) return null;
+  set(id, { next: q.text, time: q.time ?? null }); set(q.id, { del: true }); return q;
 }
 function finish(id) {
   if (!id || !R[id].next) return;
-  add({ t: 'log', item: id, text: R[id].next }); set(id, { next: '', time: null });
-  render(); askNext(id);
+  const old = { next: R[id].next, time: R[id].time ?? null }, log = add({ t: 'log', item: id, text: old.next });
+  set(id, { next: '', time: null }); const q = promote(id); render();
+  if (!q) return askNext(id, 'Done. What comes next?');
+  toast('Done. The next one is up', 'Undo', () => { set(log, { del: true }); set(q.id, { del: false }); set(id, old); render(); });
 }
-function askNext(id) {
+function timeTag(id) {   // works for a project's next step and for the steps behind it
+  const v = R[id].time, name = TIMES.find(([t]) => t === v)?.[1];
+  const b = h('button.timetag', { class: v ? '' : 'unset', 'data-key': 'tt' + id, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': name ? 'Takes ' + name : 'Set how long it takes',
+    onclick: () => menuPop(b, [...TIMES.map(([t, n]) => [n, () => { set(id, { time: t }); render('tt' + id); }, v === t]), ['Not sure', () => { set(id, { time: null }); render('tt' + id); }, !v]]) }, name || 'How long?');
+  return b;
+}
+function askNext(id, title = 'What comes next?') {
   const i = h('input', { type: 'text', 'aria-label': 'Next step', placeholder: 'One small thing you could start on straight away', autocomplete: 'off' });
-  dialog(h('form', { onsubmit: e => { e.preventDefault(); const v = i.value.trim(); if (!v) return i.focus(); set(id, { next: v }); closeDlg(); render(); } },
-    h('div.ask', {}, cover(id, 'th big'), h('div', {}, h('h2', {}, 'Done. What comes next?'), h('p.sub', {}, rich(R[id].title)))),
+  dialog(h('form', { onsubmit: e => { e.preventDefault(); const v = i.value.trim(); if (!v) return i.focus(); addStep(id, v); closeDlg(); render(); } },
+    h('div.ask', {}, cover(id, 'th big'), h('div', {}, h('h2', {}, title), h('p.sub', {}, rich(R[id].title)))),
     h('label.field', {}, h('span.vh', {}, 'Next step'), i),
     h('div.acts', {}, h('button.btn.main', {}, 'Save next step'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Decide later'))));
   i.focus();
@@ -428,14 +440,17 @@ function drawGlow() {
 }
 
 // ---------- small menus and the calendar ----------
+function placePop(el, btn) {   // below the button, or above it when there is no room, and never off the screen
+  const b = btn.getBoundingClientRect(), p = el.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(b.left, innerWidth - p.width - 8)) + 'px';
+  el.style.top = (b.bottom + 6 + p.height > innerHeight - 8 && b.top - 6 - p.height > 8 ? b.top - 6 - p.height : Math.min(b.bottom + 6, Math.max(8, innerHeight - p.height - 8))) + 'px';
+}
 let openPop = null;
 function pop(btn, content, cls = '') {
   if (openPop) { const same = openPop.btn === btn; openPop.el.hidePopover(); if (same) return null; }
   const el = h('div.pop', { popover: 'auto', class: cls }, content), close = () => { if (el.isConnected) el.hidePopover(); };
-  document.body.append(el); el.showPopover(); btn.setAttribute('aria-expanded', 'true'); openPop = { el, btn };
-  const b = btn.getBoundingClientRect(), p = el.getBoundingClientRect();
-  el.style.left = Math.max(8, Math.min(b.left, innerWidth - p.width - 8)) + 'px';
-  el.style.top = (b.bottom + 6 + p.height > innerHeight - 8 && b.top - 6 - p.height > 8 ? b.top - 6 - p.height : Math.min(b.bottom + 6, Math.max(8, innerHeight - p.height - 8))) + 'px';
+  (btn.closest('dialog') || document.body).append(el); el.showPopover(); btn.setAttribute('aria-expanded', 'true'); openPop = { el, btn };
+  placePop(el, btn);
   document.addEventListener('scroll', close, { capture: true, once: true });
   el.addEventListener('toggle', e => { if (e.newState === 'closed') { btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('scroll', close, { capture: true }); el.remove(); if (openPop?.el === el) openPop = null; } });
   return el;
@@ -447,11 +462,11 @@ function menuPop(btn, options) {   // options: [label, action, isCurrent]
   el.onkeydown = e => { const k = all.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); all[(k + d + all.length) % all.length].focus(); } };
 }
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-function dateField(id, label) {
-  const v = R[id].due, btn = h('button.field-btn', { 'data-key': 'due' + id, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': label + ': ' + (v ? dueText(v) : 'no date'), class: v ? '' : 'empty', onclick: () => {
+function dateField(id, label, o) {   // o: { value, pick } when the date does not belong to a record
+  const v = o ? o.value : R[id].due, btn = h('button.field-btn', { 'data-key': 'due' + id, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': label + ': ' + (v ? dueText(v) : 'no date'), class: v ? '' : 'empty', onclick: () => {
     const [y, m, d] = (v || iso(new Date())).split('-').map(Number); let at = new Date(y, m - 1, d);
     const box = h('div'), el = pop(btn, box, 'cal'); if (!el) return; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Pick a date');
-    const choose = x => { el.hidePopover(); set(id, { due: x }); render('due' + id); };
+    const choose = x => { el.hidePopover(); if (o) return o.pick(x); set(id, { due: x }); render('due' + id); };
     const first = (() => { try { const l = new Intl.Locale(navigator.language), w = l.getWeekInfo?.() || l.weekInfo; return w ? w.firstDay % 7 : 1; } catch { return 1; } })();
     const move = (days, months = 0) => { const n = new Date(at); if (months) { n.setDate(1); n.setMonth(n.getMonth() + months); n.setDate(Math.min(at.getDate(), new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); } else n.setDate(n.getDate() + days); at = n; };
     const draw = focus => {
@@ -459,7 +474,8 @@ function dateField(id, label) {
       box.replaceChildren(h('div.calh', {}, h('b', { 'aria-live': 'polite' }, at.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })), h('button.round', { 'aria-label': 'Previous month', onclick: () => { move(0, -1); draw(); } }, icon('back', 17)), h('button.round', { 'aria-label': 'Next month', onclick: () => { move(0, 1); draw(); } }, icon('fwd', 17))),
         h('div.days', {}, range(7).map(k => h('span', { 'aria-hidden': 'true' }, new Date(2023, 0, 1 + (first + k) % 7).toLocaleDateString(undefined, { weekday: 'narrow' }))),
           range(count).map(k => { const day = new Date(Y, M, k + 1), s = iso(day); return h('button', { style: k ? null : `grid-column-start:${lead + 1}`, tabindex: k + 1 === at.getDate() ? 0 : -1, 'data-day': s, class: (s === v ? 'on ' : '') + (s === today ? 'today' : ''), 'aria-label': day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }), onclick: () => choose(s) }, k + 1); })),
-        h('div.calf', {}, h('button.btn', { onclick: () => choose(today) }, 'Today'), h('button.btn', { onclick: () => { const n = new Date(); n.setDate(n.getDate() + 7); choose(iso(n)); } }, 'In a week'), v ? h('button.btn.quiet', { onclick: () => choose('') }, 'Clear') : null));
+        h('div.calf', {}, h('button.btn', { onclick: () => choose(today) }, 'Today'), h('button.btn', { onclick: () => { const n = new Date(); n.setDate(n.getDate() + 7); choose(iso(n)); } }, 'In a week'), v && !o ? h('button.btn.quiet', { onclick: () => choose('') }, 'Clear') : null));
+      placePop(el, btn);
       if (focus) box.querySelector('[tabindex="0"]').focus();
     };
     el.onkeydown = e => { if (!e.target.dataset.day) return; const k = { ArrowLeft: [-1], ArrowRight: [1], ArrowUp: [-7], ArrowDown: [7], PageUp: [0, -1], PageDown: [0, 1] }[e.key]; if (k) { e.preventDefault(); move(...k); draw(true); } };
@@ -467,6 +483,82 @@ function dateField(id, label) {
   } }, icon('prep', 16), v ? dueText(v) : 'Pick a date');
   return btn;
 }
+
+// ---------- repeating reminders ----------
+/* Entries in a group called "repeat": text, how often (every), the next date (due) and perhaps a time of day (at).
+   "day" remembers the day of the month, so that a reminder on the 31st returns to the 31st after a short month. */
+const EVERY = { day: 'Every day', weekday: 'Every weekday', week: 'Every week', week2: 'Every 2 weeks', month: 'Every month', month3: 'Every 3 months', month6: 'Every 6 months', year: 'Every year' };
+const MONTHS = { month: 1, month3: 3, month6: 6, year: 12 };
+const asDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const repeats = () => all('entry', e => e.group === 'repeat' && EVERY[e.every] && /^\d{4}-\d\d-\d\d$/.test(e.due || '')).sort((x, y) => x.due < y.due ? -1 : x.due > y.due ? 1 : (x.at || '') < (y.at || '') ? -1 : 1);
+function following(due, every, day) {   // the first date after this one that is also after today
+  let d = asDate(due); const today = midnight(new Date());
+  do {
+    if (MONTHS[every]) { const f = new Date(d.getFullYear(), d.getMonth() + MONTHS[every], 1); d = new Date(f.getFullYear(), f.getMonth(), Math.min(day || d.getDate(), new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate())); }
+    else d.setDate(d.getDate() + ({ week: 7, week2: 14 }[every] || 1));
+  } while (d <= today || (every === 'weekday' && [0, 6].includes(d.getDay())));
+  return iso(d);
+}
+function often(e) {
+  const d = asDate(e.due), week = d.toLocaleDateString(undefined, { weekday: 'long' });
+  const on = { week: ' on ' + week, week2: ' on ' + week, year: ' on ' + d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) }[e.every] || (MONTHS[e.every] ? ' on day ' + (e.day || d.getDate()) : '');
+  return EVERY[e.every] + on + (e.at ? ' at ' + e.at : '');
+}
+function tickRepeat(e) {
+  const old = { due: e.due }, due = following(e.due, e.every, e.day);
+  set(e.id, { due }); render('rep' + e.id);
+  toast('Done. Back ' + (daysTo(due) === 1 ? 'tomorrow' : 'on ' + asDate(due).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })), 'Undo', () => { set(e.id, old); render(); });
+}
+// a real alert has to come from a calendar, because a web page cannot ring while it is closed
+function calendarRule(e) {
+  const day = e.day || asDate(e.due).getDate(), late = day > 28 ? ';BYMONTHDAY=' + Array.from({ length: day - 27 }, (_, k) => 28 + k).join(',') + ';BYSETPOS=-1' : '';
+  return { day: 'FREQ=DAILY', weekday: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', week: 'FREQ=WEEKLY', week2: 'FREQ=WEEKLY;INTERVAL=2', month: 'FREQ=MONTHLY' + late, month3: 'FREQ=MONTHLY;INTERVAL=3' + late, month6: 'FREQ=MONTHLY;INTERVAL=6' + late, year: 'FREQ=YEARLY' }[e.every];
+}
+function calendarTimes(e) { const [H, M] = (e.at || '09:00').split(':').map(Number), d = asDate(e.due), f = m => iso(new Date(d.getFullYear(), d.getMonth(), d.getDate(), H, M + m)).replace(/-/g, '') + 'T' + [new Date(2020, 0, 1, H, M + m)].map(x => String(x.getHours()).padStart(2, '0') + String(x.getMinutes()).padStart(2, '0') + '00')[0]; return [f(0), f(30)]; }
+function googleLink(e) { return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: e.text, dates: calendarTimes(e).join('/'), recur: 'RRULE:' + calendarRule(e) }); }
+function calendarFile(e) {
+  const esc = s => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n'), [from, to] = calendarTimes(e), stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+  const fold = l => { let out = '', n = 0; for (const c of l) { const b = new TextEncoder().encode(c).length; if (n + b > 73) { out += '\r\n '; n = 1; } out += c; n += b; } return out; };
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Slate//Reminders//EN', 'BEGIN:VEVENT', `UID:${e.id}@slate`, 'DTSTAMP:' + stamp, 'DTSTART:' + from, 'DTEND:' + to, 'RRULE:' + calendarRule(e), 'SUMMARY:' + esc(e.text),
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(e.text), 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].map(fold).join('\r\n');
+}
+function saveCalendar(e) { const a = h('a', { href: URL.createObjectURL(new Blob([calendarFile(e)], { type: 'text/calendar' })), download: 'reminder.ics' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+function repeatDialog(id, start = {}) {
+  const f = { text: '', every: 'week', due: iso(new Date()), at: '', ...start, ...(id ? R[id] : {}) };
+  const text = h('input', { type: 'text', value: f.text, placeholder: 'Check arXiv, group meeting, back up notebooks', maxlength: 200, autocomplete: 'off' });
+  const at = h('input', { type: 'time', value: f.at || '', onchange: () => { f.at = at.value; } }), often = h('div.chips', { role: 'group', 'aria-label': 'How often' }), when = h('div');
+  const draw = () => {
+    often.replaceChildren(...Object.entries(EVERY).map(([k, n]) => h('button.chip', { type: 'button', 'aria-pressed': String(f.every === k), onclick: () => { f.every = k; draw(); } }, n)));
+    const b = dateField(null, 'Next on', { value: f.due, pick: x => { f.due = x; draw(); } }); b.type = 'button'; when.replaceChildren(b);
+  };
+  draw();
+  dialog(h('form', { onsubmit: ev => { ev.preventDefault(); const t = text.value.trim(); if (!t) return text.focus();
+      if (f.every === 'weekday' && [0, 6].includes(asDate(f.due).getDay())) { const d = asDate(f.due); while ([0, 6].includes(d.getDay())) d.setDate(d.getDate() + 1); f.due = iso(d); }
+      const v = { text: t, every: f.every, due: f.due, at: at.value || '', day: asDate(f.due).getDate() };
+      if (id && R[id].due === f.due && R[id].every === f.every) v.day = R[id].day || v.day;
+      if (id) set(id, v); else add({ t: 'entry', group: 'repeat', ...v }); closeDlg(); render(); } },
+    h('h2', {}, id ? 'Edit reminder' : 'New reminder'), h('label.field', {}, h('span', {}, 'What'), text),
+    h('div.field', {}, h('span', {}, 'How often'), often), h('div.pairs', {}, h('div.field', {}, h('span', {}, 'Next on'), when), h('label.field', {}, h('span', {}, 'Time (optional)'), at)),
+    h('div.acts', {}, h('button.btn.main', {}, id ? 'Save' : 'Add reminder'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cancel'))));
+  if (!f.text) text.focus();
+}
+function repeatRow(e) {
+  const n = daysTo(e.due), tick = h('input', { type: 'checkbox', 'data-key': 'rep' + e.id, 'aria-label': 'Done for now: ' + e.text, onchange: () => tickRepeat(e) });
+  const more = h('button.x.always', { 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [['Edit', () => repeatDialog(e.id)],
+    ['Add to Google Calendar', () => { const w = window.open(googleLink(e), '_blank', 'noopener'); }], ['Download for another calendar', () => saveCalendar(e)], ['Delete', () => remove(e.id, 'Reminder')]]) }, icon('dots', 18));
+  return h('div.ent.rep', { class: n <= 0 ? 'now' : '' }, tick, h('button.reptext', { 'aria-label': 'Edit reminder: ' + e.text, onclick: () => repeatDialog(e.id) }, h('span', {}, rich(e.text)), h('small', {}, often(e))),
+    h('span.repdue', { class: n < 0 ? 'soon' : '' }, n < 0 ? 'Since ' + (n === -1 ? 'yesterday' : dateText(asDate(e.due))) : dueText(e.due)), more);
+}
+function repeatPanel() {
+  const l = repeats(), soon = l.filter(e => daysTo(e.due) <= 7), later = l.filter(e => daysTo(e.due) > 7), now = l.filter(e => daysTo(e.due) <= 0).length;
+  const ideas = [['Check arXiv', 'weekday'], ['Group meeting', 'week'], ['Back up my notebooks', 'month']];
+  return h('section.panel.todos.repeats', {}, h('div.gh', {}, h('h2', {}, 'Reminders'), now ? h('span.n', {}, now + ' due') : null),
+    !l.length ? [h('p.sub', { style: 'margin-bottom:.625rem' }, 'For things that come back, such as:'), h('div.chips', {}, ideas.map(([t, every]) => h('button.chip', { onclick: () => repeatDialog(null, { text: t, every }) }, t)))] : null,
+    soon.map(repeatRow), later.length ? h('details', { open: !soon.length }, h('summary', {}, `${later.length} later`), later.map(repeatRow)) : null,
+    h('button.addrep', { 'data-key': 'addrep', onclick: () => repeatDialog() }, icon('plus'), 'Add a reminder'));
+}
+// the installed app shows how many are due on its icon, where the system supports it
+function badge() { const n = repeats().filter(e => daysTo(e.due) <= 0).length; try { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); } catch {} }
 
 // ---------- pieces used on several pages ----------
 const dueTag = i => h('span', { class: daysTo(i.due) <= 3 ? 'soon' : '' }, dueText(i.due));
@@ -495,21 +587,26 @@ function nowView() {
   const inbox = all('entry', e => e.group === 'inbox').sort(byOrder).sort((a, b) => !!a.done - !!b.done);
   const due = all('item', i => i.due && alive(i.sec) && open(i) && daysTo(i.due) <= 30).sort((a, b) => a.due < b.due ? -1 : 1);
   const waiting = list.filter(i => i.wait), stale = list.filter(i => !i.wait && Date.now() - (i.touched || 0) > 21 * DAY).sort((a, b) => a.touched - b.touched);
-  const time = h('div.seg', { role: 'group', 'aria-label': 'How long do you have?' }, TIMES.map(([v, name]) => h('button', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; skipped = []; LS.set('time', v); render('t' + v); } }, name)));
-  const id = current(), n = id && R[id];
-  const hero = n ? h('section.hero', { style: `--light:${inks(id)[4]};--deep:${inks(id)[3]}` }, h('a.herocover', { href: '#i/' + id, 'aria-label': 'Open ' + n.title }, cover(id)),
-      h('div.herotext', {}, h('p.from', {}, h('a', { href: '#i/' + id }, rich(n.title)), showDue(n) ? dueTag(n) : null), h('p.next', {}, rich(n.next)),
-        h('div.acts', {}, h('button.btn.main', { 'data-key': 'done', onclick: () => finish(id) }, icon('tick', 17), 'Done'), fits.length > 1 ? h('button.btn', { 'data-key': 'skip', onclick: skip }, 'Something else') : null)))
-    : h('section.hero.blank', {}, h('div.herotext', {}, h('p.next', {}, !list.length ? 'Start with a project' : list.some(i => i.next && !i.wait) ? 'Nothing fits that time' : 'Write down a next step'),
-        h('p.sub', {}, !list.length ? 'Add one, then write the first small thing to do. It will be waiting for you here.' : list.some(i => i.next && !i.wait) ? 'Pick a longer stretch, or break a next step into something smaller.' : 'Open a project and add the first small thing to do. It will be waiting for you here.'),
+  const time = h('div.seg', { role: 'group', 'aria-label': 'How long do you have?' }, [[30, '30 min'], [120, '2 hours'], [480, 'Full day'], [ANY, 'Any time']].map(([v, name]) => h('button', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; LS.set('time', v); render('t' + v); } }, name)));
+  const ready = list.filter(i => i.next && !i.wait), none = list.filter(i => !i.next && !i.wait).sort((a, b) => (b.touched || 0) - (a.touched || 0));
+  const line = i => { const after = queue(i.id).length, tick = h('input', { type: 'checkbox', 'data-key': 'fin' + i.id, 'aria-label': 'Done: ' + i.next, onchange: () => finish(i.id) });
+    return h('li.job', { style: `--light:${inks(i.id)[4]};--deep:${inks(i.id)[3]}` }, tick, h('a.jobpic', { href: '#i/' + i.id, tabindex: -1, 'aria-hidden': 'true' }, cover(i.id, 'th')),
+      h('div.jobtext', {}, h('a.what', { href: '#i/' + i.id }, rich(i.next)), h('p.from', {}, h('span', {}, rich(i.title)), after ? h('span.more-steps', {}, after === 1 ? '1 step after this' : after + ' steps after this') : null)),
+      h('div.jobside', {}, showDue(i) ? dueTag(i) : null, timeTag(i.id))); };
+  const longer = ready.length - fits.length;
+  const hero = fits.length ? h('section.hero.jobs', {}, h('div.gh', {}, h('h2', {}, have === ANY ? 'Everything you can do' : 'What fits'), h('span.n', {}, fits.length === 1 ? '1 step' : fits.length + ' steps')), h('ul', {}, fits.map(line)),
+      longer ? h('button.longer', { onclick: () => { have = ANY; LS.set('time', ANY); render('t' + ANY); } }, longer === 1 ? '1 more needs longer' : longer + ' more need longer') : null)
+    : h('section.hero.blank', {}, h('div.herotext', {}, h('p.next', {}, !list.length ? 'Start with a project' : ready.length ? 'Nothing fits that time' : 'Write down a next step'),
+        h('p.sub', {}, !list.length ? 'Add one, then write the first small thing to do. It will be waiting for you here.' : ready.length ? 'Pick a longer stretch, or break a next step into something smaller.' : 'Give a project its first small thing to do. It will be waiting for you here.'),
         h('div.acts', {}, h('a.btn.main', { href: '#s/' + (sections().find(s => s.kind === 'project')?.id || '') }, 'Go to projects'))));
   const left = inbox.filter(e => !e.done).length;
   const quiet = l => h('ul.rows', {}, l.map(i => row(i, 'Last touched ' + ago(i.touched), [
     h('button.btn', { 'aria-label': 'Continue ' + i.title, onclick: () => { set(i.id, {}); render(); } }, 'Continue'),
     h('button.btn', { 'aria-label': 'Set aside ' + i.title, onclick: () => { set(i.id, { status: 'paused' }, false); render(); toast('Set aside', 'Undo', () => { set(i.id, { status: 'active' }, false); render(); }); } }, 'Set aside')])));
   return [h('div.head.home', {}, h('h1', {}, new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })), h('span.sub', {}, 'I have'), time),
-    h('div.first', {}, hero, h('section.panel.todos', {}, h('div.gh', {}, h('h2', {}, 'To-dos'), left ? h('span.n', {}, left + ' left') : null), h('div.scroll', {}, inbox.map(e => entryRow(e, 'check'))),
-      addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); }))),
+    h('div.first', {}, hero, h('div.sidecol', {}, h('section.panel.todos', {}, h('div.gh', {}, h('h2', {}, 'To-dos'), left ? h('span.n', {}, left + ' left') : null), h('div.scroll', {}, inbox.map(e => entryRow(e, 'check'))),
+      addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); })), repeatPanel())),
+    none.length ? h('details.none', { open: !ready.length }, h('summary', {}, none.length === 1 ? '1 project has no next step' : none.length + ' projects have no next step'), h('ul.rows', {}, none.map(i => row(i, i.stands || 'Last touched ' + ago(i.touched || i.m), [h('button.btn', { 'aria-label': 'Add a step to ' + i.title, onclick: () => askNext(i.id) }, 'Add a step')])))) : null,
     ...sections().map(s => { const l = items(s.id).filter(open).sort((a, b) => (b.touched || 0) - (a.touched || 0)); return l.length || s.kind === 'project' ? shelf(s.name, l, l.length ? null : h('a.tile.first', { href: '#s/' + s.id }, h('div.pict', {}, icon('plus', 30)), h('span', {}, 'Add a project')), '#s/' + s.id) : null; }),
     h('div.pair', {},
       due.length ? block('Coming up', null, h('ul.rows', {}, due.map(i => row(i, i.authors || i.next || '')))) : null,
@@ -549,11 +646,16 @@ function sectionView(id) {
 const missing = () => [h('h1', {}, 'This is no longer here'), h('p.empty-note', {}, 'It was deleted, perhaps on another device.'), h('a.btn', { href: '#now' }, 'Go to Home')];
 
 // ---------- one item ----------
-function doNext(item, id) {   // this line becomes the next step; the old step takes its place in the list
-  const old = R[item].next || '', text = R[id].text, undo = { next: old, time: R[item].time ?? null };
-  set(item, { next: text, time: null }); set(id, old ? { text: old } : { del: true }); render();
-  toast('This is now the next step', 'Undo', () => { set(item, undo); set(id, { text, del: false }); render(); });
+function toStep(item, id, now) {   // turn a to-do into a step: right now (the current one waits behind it), or after all the others
+  const old = { next: R[item].next || '', time: R[item].time ?? null }, text = R[id].text; let made = null;
+  if (now || !old.next) {
+    if (old.next) { made = add({ t: 'entry', group: 'next:' + item, item, text: old.next, time: old.time }); const first = queue(item).find(e => e.id !== made); if (first) set(made, { order: first.order - 1000 }); }
+    set(item, { next: text, time: null });
+  } else made = add({ t: 'entry', group: 'next:' + item, item, text, time: null });
+  set(id, { del: true }); render();
+  toast(now || !old.next ? 'This is now the next step' : 'Added as the last step', 'Undo', () => { if (made) set(made, { del: true }); set(item, old); set(id, { del: false }); render(); });
 }
+function stepMenu(btn, item, id) { R[item].next ? menuPop(btn, [['Do it now', () => toStep(item, id, true)], ['Do it after the other steps', () => toStep(item, id, false)]]) : toStep(item, id, true); }
 function reorder(id, before, after) {   // place an entry between two others
   const a = R[before]?.order, b = R[after]?.order, now = R[id].order, made = R[id].made ?? now;
   if (a == null && b == null) return;
@@ -587,11 +689,11 @@ function grip(e, rowEl) {
 function entryRow(e, kind, item) {
   const done = h('input', { type: 'checkbox', checked: !!e.done, 'data-key': 'c' + e.id, 'aria-label': 'Done: ' + e.text, onchange: () => { set(e.id, { done: done.checked }); render('c' + e.id); } });
   const can = item && kind === 'check' && !e.done, del = () => remove(e.id, 'Entry');
-  const more = h('button.x.more', { 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [can && ['Do this next', () => doNext(item, e.id)], ['Move up', () => nudge(e.id, -1)], ['Move down', () => nudge(e.id, 1)], ['Delete', del]].filter(Boolean)) }, icon('dots', 18));
-  const row = h('div.ent', { class: kind === 'note' ? 'note' : e.done ? 'done' : '', 'data-id': e.id }, kind === 'check' ? done : null,
+  const more = h('button.x.more', { 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [...(can ? R[item].next ? [['Do it now', () => toStep(item, e.id, true)], ['Do it after the other steps', () => toStep(item, e.id, false)]] : [['Do this next', () => toStep(item, e.id, true)]] : []), ['Move up', () => nudge(e.id, -1)], ['Move down', () => nudge(e.id, 1)], ['Delete', del]].filter(Boolean)) }, icon('dots', 18));
+  const row = h('div.ent', { class: kind === 'note' ? 'note' : e.done ? 'done' : '', 'data-id': e.id }, kind === 'check' ? done : kind === 'step' ? h('span.no', { 'aria-hidden': 'true' }) : null,
     editable(e.id, 'text', { label: 'text', multi: true, empty: 'Empty', required: 'Empty' }),
-    kind === 'note' ? h('span.when', {}, dateText(e.made ?? e.order)) : null,
-    h('div.tools', {}, can ? h('button.donext', { title: 'Make this the next step', onclick: () => doNext(item, e.id) }, 'Do next') : null, grip(e, () => row), h('button.x.del', { 'aria-label': 'Delete: ' + e.text, onclick: del }, icon('close', 16)), more));
+    kind === 'note' ? h('span.when', {}, dateText(e.made ?? e.order)) : kind === 'step' ? timeTag(e.id) : null,
+    h('div.tools', {}, can ? h('button.donext', { title: 'Make this a next step', 'aria-haspopup': 'menu', onclick: ev => stepMenu(ev.currentTarget, item, e.id) }, 'Do next') : null, grip(e, () => row), h('button.x.del', { 'aria-label': 'Delete: ' + e.text, onclick: del }, icon('close', 16)), more));
   return row;
 }
 function itemView(id) {
@@ -610,8 +712,10 @@ function itemView(id) {
         h('div.stands', {}, editable(id, 'stands', { label: paper ? 'reason' : 'where it stands', multi: true, empty: paper ? 'Why do you want to read this?' : 'Where does it stand? One line for future you' })),
         h('div.acts', {}, link ? h('a.btn', { href: link, target: '_blank', rel: 'noopener noreferrer', class: paper ? 'main' : '' }, paper ? 'Open paper' : 'Open link') : null,
           h('button.btn', { onclick: () => setStatus(id, done ? (paper ? 'toread' : 'active') : paper ? 'read' : 'done') }, done ? null : icon('tick', 17), done ? (paper ? 'Back to reading list' : 'Make active again') : paper ? 'Mark as read' : 'Mark as finished'), statusSelect(id)))),
-    paper ? null : h('section.nextup', {}, h('div', {}, h('span.k', {}, 'Next step'), h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?' }))), i.next ? h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done') : null,
-      h('div.takes', {}, h('span', {}, 'Takes'), h('div.seg', { role: 'group', 'aria-label': 'How long will it take?' }, TIMES.map(([v, name]) => h('button', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name))))),
+    paper ? null : h('section.nextup', {}, h('div', {}, h('span.k', {}, 'Next step'), h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => { if (!v && promote(id)) setTimeout(() => render(), 150); } }))), i.next ? h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done') : null,
+      h('div.takes', {}, h('span', {}, 'Takes'), h('div.seg', { role: 'group', 'aria-label': 'How long will it take?' }, TIMES.map(([v, name]) => h('button', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name)))),
+      i.next || queue(id).length ? h('div.then', {}, h('span.k', {}, 'After that'), h('div.steps', {}, queue(id).map(e => entryRow(e, 'step'))),
+        addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); })) : null),
     h('div.facts', {}, fact(dueName, dateField(id, dueName)),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
       fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link' }))),
@@ -697,9 +801,11 @@ function palette() {
     else {
       its.forEach(x => { if (hit(x, 'title')) hits.set(x.id, x.next || x.stands); });
       its.forEach(x => { const f = ['authors', 'stands', 'next', 'wait'].find(f => hit(x, f)); if (f && !hits.has(x.id)) hits.set(x.id, x[f]); });
-      all('entry', e => hit(e, 'text')).forEach(e => { const it = R[e.group]?.item; if (it && alive(e.group) && alive(it) && alive(R[it].sec) && !hits.has(it)) hits.set(it, e.text); });
+      all('entry', e => hit(e, 'text')).forEach(e => { const it = R[e.group]?.item || e.item; if (it && (e.item || alive(e.group)) && alive(it) && alive(R[it].sec) && !hits.has(it)) hits.set(it, e.text); });
     }
+    const reps = q ? repeats().filter(e => hit(e, 'text')).slice(0, 4) : [];
     opts = [...hits].slice(0, 12).map(([id, sub]) => ({ mark: emblem(id), text: rich(R[id].title), sub, run: () => { closeDlg(); go('#i/' + id); } }));
+    reps.forEach(e => opts.push({ mark: h('span.plus', {}, icon('art')), text: rich(e.text), sub: often(e) + '. Next: ' + dueText(e.due), run: () => { closeDlg(); repeatDialog(e.id); } }));
     const plus = (text, sub, run) => ({ mark: h('span.plus', {}, icon('plus')), text, sub, run });
     if (q) opts.push(plus(`Add to-do “${q}”`, 'To-dos', () => { add({ t: 'entry', group: 'inbox', text: q }); closeDlg(); render(); toast('Added to your to-dos'); }),
       ...sections().map(s => plus(`Add “${q}”`, s.name, () => { const n = newItem(s.id, q); closeDlg(); go('#i/' + n); })));
@@ -846,7 +952,8 @@ async function syncNow() {
   if (cfg && (again || (sync.state === 'ok' && stable(R) !== stable(base)))) { again = false; schedule(1500); }
   drawSync();
 }
-const idle = () => { if (cfg && !busy && !document.hidden) syncNow(); };
+const idle = () => { if (!document.hidden && drawnOn !== iso(new Date())) softRender();   // a new day: refresh the dates
+  if (cfg && !busy && !document.hidden) syncNow(); };
 setInterval(idle, 60000);
 addEventListener('online', idle);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (sync.state === 'wait') syncNow(); } else idle(); });
@@ -858,7 +965,7 @@ addEventListener('storage', e => { // another tab in this browser changed someth
 });
 
 // ---------- drawing ----------
-let pending = false;
+let pending = false, drawnOn = '';
 const typing = () => { if (dragging || openPop) return true; const a = document.activeElement; return $('#main').contains(a) && /TEXTAREA|INPUT|SELECT/.test(a.tagName) && a.type !== 'checkbox'; };
 function softRender() { if (typing()) pending = true; else render(); }
 document.addEventListener('focusout', () => setTimeout(() => { if (pending && !typing()) render(); }, 250));
@@ -869,7 +976,7 @@ function render(focus) {
   $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : v === 'settings' ? settingsView() : nowView()).flat(Infinity).filter(Boolean));
   if (v + id === render.last) document.querySelectorAll('main details').forEach((d, k) => { d.open = !!open[k]; });
   render.last = v + id;
-  applyLook(); drawNav(); drawGlow();
+  applyLook(); drawNav(); drawGlow(); badge(); drawnOn = iso(new Date());
   document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : v === 'settings' ? 'Settings' : 'Home') + ' | Slate';
   if (typeof focus === 'string') document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }

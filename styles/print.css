@@ -23,6 +23,8 @@
   input[type=checkbox]:not(.switch){border-radius:0;border-width:1px;border-color:var(--ink);width:1.0625rem;height:1.0625rem;margin-top:.25rem}input[type=checkbox]:not(.switch):checked::after{left:.3rem;top:.08rem;width:.26rem;height:.5rem}.ent.done .ed-v{text-decoration-thickness:1px}
   .pop,dialog{border-radius:0;background:var(--solid);backdrop-filter:none;box-shadow:0 0 0 1px var(--ink),6px 6px 0 -1px rgba(var(--g),.14)}.pop button{border-radius:0!important}.days button{border-radius:50%!important}#toast{border-radius:0}.sets,.icons{padding:0;border-top:1px solid var(--rule)}.code{border-radius:0}.themepick,.swatch,.sw{border-radius:0}
   .soon{font-style:italic}
+  .what{font-size:1.3125rem;font-weight:500;line-height:1.22}.job+.job{border-color:var(--rule)}.jobpic .cover.th{border-radius:0;width:3.5rem}.timetag{border-radius:0;background:none!important;font-size:.9375rem;font-style:italic;padding:.125rem 0}.timetag:hover{text-decoration:underline}.longer{font-size:1rem;font-style:italic}.then{border-color:var(--rule)}
+  .sidecol{gap:1.75rem}.repeats .gh{border-top:1px solid var(--heavy);padding-top:.5rem}.reptext small,.repdue{font-size:.9375rem;font-style:italic}input[type=time]{border-radius:0;background:none;border-bottom:1px solid var(--rule);padding:0}.home .seg button{font-size:.9688rem}
   @media (min-width:52.01rem){
     body{grid-template-columns:13.5rem minmax(0,1fr)}
     nav{background:none;border-right:1px solid var(--rule);padding:1.25rem 1.25rem 1rem 1.5rem}.brand{font-size:1.625rem;font-weight:600;padding:0 0 1.25rem}.brand img{display:none}

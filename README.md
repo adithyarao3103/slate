@@ -11,7 +11,7 @@ No server, no account, no tracking. Your data stays in a private repo that you o
 
 <br>
 
-<img src="docs/home.webp" width="860" alt="Slate's home page: the next step of one project, a to-do list beside it, and project covers below">
+<img src="docs/home.webp" width="860" alt="Slate on the home page: the steps that fit in two hours, with to-dos and repeating reminders beside them">
 
 </div>
 
@@ -19,11 +19,12 @@ No server, no account, no tracking. Your data stays in a private repo that you o
 
 ## Why
 
-With many projects running, the hard part is picking one up again after three weeks away. So every project in Slate has one **next step**, small enough to start right away. Say how much time you have, and Slate shows a step that fits.
+With many projects running, the hard part is picking one up again after three weeks away. So every project in Slate has one **next step**, small enough to start right away. Say how much time you have, and Slate lists the steps that fit.
 
 ## What it does
 
-- **Next step first.** Choose 30 minutes, 2 hours or a full day, and get one thing to do. Press *Something else* for another.
+- **Next steps first.** Choose 30 minutes, 2 hours or a full day, and see every step that fits. Tick one off and the project's following step takes its place.
+- **Repeating reminders**, such as a weekly group meeting or a monthly backup. Tick one and it comes back on its next date. Add it to your calendar to get a real alert.
 - **Projects** with to-dos, calculations and results. Add your own lists, drag to reorder, and turn any to-do into the next step.
 - **LaTeX everywhere.** Write `$E = mc^2$` in a title, a note or a result.
 - **Covers.** Every project gets a pattern drawn for it, or use your own photo. The page colors then follow the photo.

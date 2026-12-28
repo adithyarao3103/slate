@@ -20,6 +20,8 @@
   .rows .row{border-radius:20px;padding:.625rem .75rem}.row:hover,.ent:hover .ed-v{background:var(--s1)}
   .pop{border-radius:18px;background:var(--s2);box-shadow:0 2px 6px #0005,0 8px 24px #0004;backdrop-filter:none}dialog{border-radius:32px;background:var(--s2);box-shadow:0 12px 40px #0008}
   #toast{border-radius:8px}.code{background:var(--s1)}.themepick,.swatch{border-radius:20px}
+  .what{font-size:1.25rem;font-weight:450;letter-spacing:0}.jobs .cover.th{border-radius:16px}.job+.job{border-color:color-mix(in oklab,var(--ink) 16%,transparent)}.timetag{border-radius:99px;background:color-mix(in oklab,var(--ink) 14%,transparent);padding:.3125rem .875rem}.timetag.unset{background:none;color:var(--ink)}.nextup .timetag,.more-steps,.jobs .gh .n,.longer{color:var(--ink)}
+  .hero .soon{color:var(--ink)}.repeats .chip{border-radius:10px}
   @media (min-width:52.01rem){
     body{grid-template-columns:6rem minmax(0,1fr)}
     nav{background:none;padding:1.25rem .5rem 1rem;align-items:center;gap:.5rem}.brand{font-size:0;gap:0;padding:0 0 .75rem}.brand img{width:36px;height:36px}
