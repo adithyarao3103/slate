@@ -1,5 +1,5 @@
 // Keeps a copy of the page so it opens offline. Your data never passes through here.
-const CACHE = 'slate-12';
+const CACHE = 'slate-14';
 const FILES = ['./', 'app.css', 'app.js', 'vendor/katex.min.js', 'vendor/katex.min.css', 'icon.svg', 'manifest.webmanifest',
   'vendor/fonts/geist-latin-wght-normal.woff2',
   'vendor/fonts/KaTeX_Main-Regular.woff2', 'vendor/fonts/KaTeX_Math-Italic.woff2', 'vendor/fonts/KaTeX_Size1-Regular.woff2',

@@ -260,3 +260,11 @@ dialog .acts{padding-top:1.25rem}.err{color:var(--alert);margin-top:.75rem}
   main{height:100vh;height:100dvh;overflow:hidden auto;max-width:none;margin:0;padding-left:max(2.5rem,calc((100% - 79rem)/2));padding-right:max(2.5rem,calc((100% - 79rem)/2))}
   main::-webkit-scrollbar-track{margin:.5rem 0 calc(var(--barh) + .5rem)}
 }
+
+/* room for the clock and battery bar when installed on an iPad or iPhone (0 everywhere else) */
+:root{--top:env(safe-area-inset-top,0px)}
+:root.ios-app{--top:max(env(safe-area-inset-top,0px),1.5rem)}
+body{padding-top:var(--top)}
+nav.open{padding-top:calc(var(--top) + 1rem)}
+@media (min-width:52.01rem){main,nav{height:calc(100vh - var(--top));height:calc(100dvh - var(--top))}}
+@media (max-width:52rem){body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);z-index:6;background:var(--barbg);backdrop-filter:blur(28px)}}

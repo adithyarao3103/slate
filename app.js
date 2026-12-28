@@ -772,6 +772,7 @@ const blobs = matchMedia('(prefers-reduced-motion:reduce)').matches ? [] : blobP
   history.replaceState(null, '', location.pathname + '#i/' + id);
   setTimeout(() => have ? toast('This one is already in your list') : toast('Added to ' + R[sec].name, 'Undo', () => { set(id, { del: true }); go('#s/' + sec); }));
 })();
+if (navigator.standalone) document.documentElement.classList.add('ios-app');   // installed on an iPad or iPhone
 applyLook();
 render();
 $('#main').focus({ preventScroll: true });   // so arrow keys and space scroll the page straight away
