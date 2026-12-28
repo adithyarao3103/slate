@@ -75,6 +75,7 @@ function h(tag, props, ...kids) {
 }
 const $ = s => document.querySelector(s);
 const ICON = {
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.600"/>', dots: '<path d="M5.500 12h.01M12 12h.01M18.500 12h.01" stroke-width="2.800"/>',
   gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',
   now: '<path d="M4 11 12 4l8 7v8.500a1 1 0 0 1-1 1h-4.500V15h-5v5.500H5a1 1 0 0 1-1-1z"/>', project: '<path d="m12 4 8 4.200-8 4.200-8-4.200z"/><path d="m4.500 12.400 7.500 3.900 7.500-3.900M4.500 16.400 12 20.300l7.500-3.900"/>',
   paper: '<path d="M12 6.500C10 5 7 4.600 4 5v13.500c3-.4 6 0 8 1.500 2-1.500 5-1.900 8-1.500V5c-3-.4-6 0-8 1.500zM12 6.500V20"/>', prep: '<rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>',
@@ -204,14 +205,14 @@ function toast(text, action, fn) {
 
 // ---------- navigation ----------
 /* The look is one record called "look", so it syncs like everything else. An empty value means "use the default". */
-const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', nobar: false, css: '' };
+const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', css: '' };
 const look = () => Object.fromEntries(Object.entries(LOOK).map(([k, v]) => [k, R.look?.[k] ?? (k === 'mode' && LS.get('theme') || v)]));
 const safeMode = new URLSearchParams(location.search).has('safe');   // add ?safe to the address to open the app without your own CSS
 const hexOk = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : null;
 const num = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 100));
 function setLook(patch) {
   if (!R.look) R.look = { t: 'pref', m: 0 };
-  Object.assign(R.look, patch, { m: Date.now() }); save(); applyLook(); drawBar();
+  Object.assign(R.look, patch, { m: Date.now() }); save(); applyLook(); drawGlow();
 }
 const styleTag = id => document.getElementById(id) || document.head.appendChild(h('style', { id }));
 function applyLook() {
@@ -223,7 +224,6 @@ function applyLook() {
   if (font) css.push(`body{font-family:${font}}`);
   if (l.bg === 'plain') css.push('#amb i{display:none}');
   blobs.forEach(b => { b.updatePlaybackRate(num(l.speed, 25, 400) / 100); l.still || l.bg === 'plain' ? b.pause() : b.playState !== 'running' && b.play(); });
-  if (l.nobar) css.push('#bar{display:none!important}:root{--barh:0rem!important}');
   if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.hero,.facts,.row,.chip,.btn,.find,nav a,nav button,dialog,select,input,.tile.first .pict{border-radius:0!important}');
   if (l.corners === 'round') css.push('.cover{border-radius:20px}.cover.th{border-radius:10px!important}.panel,.nextup,.hero,.facts{border-radius:28px}.row{border-radius:16px}.chip,nav a,nav button{border-radius:99px}dialog{border-radius:28px}');
   const b = hexOk(l.button);
@@ -260,7 +260,7 @@ function drawSync() {
 const topbar = () => h('div.topbar', {}, h('button.round', { 'aria-label': 'Back', onclick: () => history.back() }, icon('back', 20)), h('button.round', { 'aria-label': 'Forward', onclick: () => history.forward() }, icon('fwd', 20)),
   h('button.find', { onclick: palette }, icon('search'), h('span', {}, 'Search, or add something'), h('kbd', {}, /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K')));
 
-// ---------- the bar at the bottom: a next step that fits the time you have ----------
+// ---------- which next step to suggest ----------
 const TIMES = [[30, '30 minutes'], [120, '2 hours'], [480, 'Full day']];
 let have = LS.get('time') || 120, skipped = [];
 let picked = null;   // the project chosen with “Something else”
@@ -297,17 +297,51 @@ function nearby(hex, turn) {
   const hue = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4, sat = !d ? 0 : d / (1 - Math.abs(2 * l - 1));
   return `hsl(${((hue * 60 - turn + 360) % 360).toFixed(0)} ${(sat * 100).toFixed(0)}% ${(l * 100).toFixed(0)}%)`;
 }
-function drawBar() {
-  const id = current(), bar = $('#bar'), root = document.documentElement.style, page = location.hash.startsWith('#i/') && alive(location.hash.slice(3)) ? location.hash.slice(3) : id;
+function drawGlow() {
+  const id = current(), root = document.documentElement.style, page = location.hash.startsWith('#i/') && alive(location.hash.slice(3)) ? location.hash.slice(3) : id;
   const l = look(), one = l.bg === 'color' && hexOk(l.color), glow = one ? [one, '', '', one] : page ? inks(page) : INKS[7];
   root.setProperty('--g1', glow[3]); root.setProperty('--g2', nearby(glow[3], one ? 28 : 62));  root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
-  const i = id && R[id];
-  bar.hidden = !location.hash.startsWith('#s/');   // Home and project pages show the next step themselves
-  if (bar.hidden) return bar.replaceChildren();
-  bar.replaceChildren(
-    h('div.what', {}, id ? [emblem(id), h('div', {}, h('p.t1', {}, rich(i.next)), h('a.t2', { href: '#i/' + id }, rich(i.title)))]
-      : h('div', {}, h('p.t1', {}, 'No next step to show'), h('p.t2', {}, 'Write one on a project and it appears here'))),
-    id ? h('div.ctl', {}, h('button.btn', { 'data-key': 'skip', onclick: skip }, 'Something else'), h('button.btn.main', { 'data-key': 'done', onclick: () => finish(id) }, icon('tick', 17), 'Done')) : '');
+}
+
+// ---------- small menus and the calendar ----------
+let openPop = null;
+function pop(btn, content, cls = '') {
+  if (openPop) { const same = openPop.btn === btn; openPop.el.hidePopover(); if (same) return null; }
+  const el = h('div.pop', { popover: 'auto', class: cls }, content), close = () => { if (el.isConnected) el.hidePopover(); };
+  document.body.append(el); el.showPopover(); btn.setAttribute('aria-expanded', 'true'); openPop = { el, btn };
+  const b = btn.getBoundingClientRect(), p = el.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(b.left, innerWidth - p.width - 8)) + 'px';
+  el.style.top = (b.bottom + 6 + p.height > innerHeight - 8 && b.top - 6 - p.height > 8 ? b.top - 6 - p.height : Math.min(b.bottom + 6, Math.max(8, innerHeight - p.height - 8))) + 'px';
+  document.addEventListener('scroll', close, { capture: true, once: true });
+  el.addEventListener('toggle', e => { if (e.newState === 'closed') { btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('scroll', close, { capture: true }); el.remove(); if (openPop?.el === el) openPop = null; } });
+  return el;
+}
+function menuPop(btn, options) {   // options: [label, action, isCurrent]
+  const el = pop(btn, options.map(([t, run, on]) => h('button', { role: 'menuitem', class: on ? 'on' : '', onclick: () => { el.hidePopover(); run(); } }, h('span', {}, t), on ? icon('tick', 16) : null)), 'menu');
+  if (!el) return; el.setAttribute('role', 'menu');
+  const all = [...el.children]; (all.find(x => x.classList.contains('on')) || all[0]).focus();
+  el.onkeydown = e => { const k = all.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); all[(k + d + all.length) % all.length].focus(); } };
+}
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function dateField(id, label) {
+  const v = R[id].due, btn = h('button.field-btn', { 'data-key': 'due' + id, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': label + ': ' + (v ? dueText(v) : 'no date'), class: v ? '' : 'empty', onclick: () => {
+    const [y, m, d] = (v || iso(new Date())).split('-').map(Number); let at = new Date(y, m - 1, d);
+    const box = h('div'), el = pop(btn, box, 'cal'); if (!el) return; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Pick a date');
+    const choose = x => { el.hidePopover(); set(id, { due: x }); render('due' + id); };
+    const first = (() => { try { const l = new Intl.Locale(navigator.language), w = l.getWeekInfo?.() || l.weekInfo; return w ? w.firstDay % 7 : 1; } catch { return 1; } })();
+    const move = (days, months = 0) => { const n = new Date(at); if (months) { n.setDate(1); n.setMonth(n.getMonth() + months); n.setDate(Math.min(at.getDate(), new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); } else n.setDate(n.getDate() + days); at = n; };
+    const draw = focus => {
+      const Y = at.getFullYear(), M = at.getMonth(), lead = (new Date(Y, M, 1).getDay() - first + 7) % 7, count = new Date(Y, M + 1, 0).getDate(), today = iso(new Date());
+      box.replaceChildren(h('div.calh', {}, h('b', { 'aria-live': 'polite' }, at.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })), h('button.round', { 'aria-label': 'Previous month', onclick: () => { move(0, -1); draw(); } }, icon('back', 17)), h('button.round', { 'aria-label': 'Next month', onclick: () => { move(0, 1); draw(); } }, icon('fwd', 17))),
+        h('div.days', {}, range(7).map(k => h('span', { 'aria-hidden': 'true' }, new Date(2023, 0, 1 + (first + k) % 7).toLocaleDateString(undefined, { weekday: 'narrow' }))),
+          range(count).map(k => { const day = new Date(Y, M, k + 1), s = iso(day); return h('button', { style: k ? null : `grid-column-start:${lead + 1}`, tabindex: k + 1 === at.getDate() ? 0 : -1, 'data-day': s, class: (s === v ? 'on ' : '') + (s === today ? 'today' : ''), 'aria-label': day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }), onclick: () => choose(s) }, k + 1); })),
+        h('div.calf', {}, h('button.btn', { onclick: () => choose(today) }, 'Today'), h('button.btn', { onclick: () => { const n = new Date(); n.setDate(n.getDate() + 7); choose(iso(n)); } }, 'In a week'), v ? h('button.btn.quiet', { onclick: () => choose('') }, 'Clear') : null));
+      if (focus) box.querySelector('[tabindex="0"]').focus();
+    };
+    el.onkeydown = e => { if (!e.target.dataset.day) return; const k = { ArrowLeft: [-1], ArrowRight: [1], ArrowUp: [-7], ArrowDown: [7], PageUp: [0, -1], PageDown: [0, 1] }[e.key]; if (k) { e.preventDefault(); move(...k); draw(true); } };
+    draw(true);
+  } }, icon('prep', 16), v ? dueText(v) : 'Pick a date');
+  return btn;
 }
 
 // ---------- pieces used on several pages ----------
@@ -366,10 +400,16 @@ const LISTS = {
   prep:    { one: 'entry', shown: [['active', '']], hidden: [['paused', 'Set aside'], ['done', 'Finished']], empty: 'Type a name to add one, then give it a date and a list of things to prepare.' } };
 const STATUS = { project: [['active', 'Active'], ['paused', 'Set aside'], ['done', 'Finished']], paper: [['toread', 'To read'], ['reading', 'Reading'], ['read', 'Read']] };
 STATUS.prep = STATUS.project;
+const statusName = id => STATUS[R[R[id].sec].kind].find(([v]) => v === R[id].status)?.[1] || 'Status';
+function setStatus(id, status) {
+  const old = R[id].status; if (old === status) return;
+  set(id, { status }); render('st' + id);
+  toast((R[R[id].sec].kind === 'paper' ? 'Marked as ' : 'Status: ') + statusName(id).toLowerCase(), 'Undo', () => { set(id, { status: old }); render(); });
+}
 function statusSelect(id) {
-  const s = h('select', { 'aria-label': 'Status of ' + R[id].title, 'data-key': 'st' + id, onchange: () => { set(id, { status: s.value }); render('st' + id); } },
-    STATUS[R[R[id].sec].kind].map(([v, n]) => h('option', { value: v, selected: R[id].status === v }, n)));
-  s.value = R[id].status; return s;
+  const b = h('button.field-btn', { 'data-key': 'st' + id, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Status of ${R[id].title}: ${statusName(id)}`,
+    onclick: () => menuPop(b, STATUS[R[R[id].sec].kind].map(([v, n]) => [n, () => setStatus(id, v), R[id].status === v])) }, statusName(id), icon('down', 15));
+  return b;
 }
 function sectionView(id) {
   if (!alive(id)) return missing();
@@ -385,32 +425,70 @@ function sectionView(id) {
 const missing = () => [h('h1', {}, 'This is no longer here'), h('p.empty-note', {}, 'It was deleted, perhaps on another device.'), h('a.btn', { href: '#now' }, 'Go to Home')];
 
 // ---------- one item ----------
-function entryRow(e, kind) {
+function doNext(item, id) {   // this line becomes the next step; the old step takes its place in the list
+  const old = R[item].next || '', text = R[id].text, undo = { next: old, time: R[item].time ?? null };
+  set(item, { next: text, time: null }); set(id, old ? { text: old } : { del: true }); render();
+  toast('This is now the next step', 'Undo', () => { set(item, undo); set(id, { text, del: false }); render(); });
+}
+function reorder(id, before, after) {   // place an entry between two others
+  const a = R[before]?.order, b = R[after]?.order, now = R[id].order, made = R[id].made ?? now;
+  if (a == null && b == null) return;
+  const order = a == null ? b - 1000 : b == null ? a + 1000 : (a + b) / 2;
+  if (a != null && b != null && b - a < .01) { const l = entries(R[id].group).filter(e => e.id !== id), k = l.findIndex(e => e.id === after); l.splice(k, 0, { id }); const from = Math.min(...l.map(e => R[e.id].order)); l.forEach((e, n) => set(e.id, { made: R[e.id].made ?? R[e.id].order, order: from + n * 10 })); }
+  else set(id, { order, made });
+}
+let dragging = false;
+function nudge(id, d) {
+  const l = entries(R[id].group).filter(e => !!e.done === !!R[id].done).map(e => e.id), k = l.indexOf(id), to = k + d;
+  if (to < 0 || to >= l.length) return;
+  d < 0 ? reorder(id, l[to - 1], l[to]) : reorder(id, l[to], l[to + 1]); render('mv' + id);
+}
+function grip(e, rowEl) {
+  return h('button.x.grip', { 'data-key': 'mv' + e.id, 'aria-label': `Move: ${e.text}. Drag, or use the up and down arrow keys`, title: 'Drag to reorder',
+    onkeydown: ev => { const d = { ArrowUp: -1, ArrowDown: 1 }[ev.key]; if (d) { ev.preventDefault(); nudge(e.id, d); } },
+    onpointerdown: ev => {
+      if (ev.button) return; ev.preventDefault(); const row = rowEl(), g = ev.currentTarget, near = o => row.parentElement.contains(o) && o.classList?.contains('ent') && o.classList.contains('done') === row.classList.contains('done');
+      g.setPointerCapture(ev.pointerId); dragging = true; row.classList.add('drag'); let moved = false;
+      // the held line stays put in the page and its neighbours move around it: moving the line itself would end the drag
+      const mid = o => { const b = o.getBoundingClientRect(); return b.top + b.height / 2; };
+      const onMove = m => {
+        for (let o; (o = row.nextElementSibling) && near(o) && m.clientY > mid(o); moved = true) row.before(o);
+        for (let o; (o = row.previousElementSibling) && near(o) && m.clientY < mid(o); moved = true) row.after(o);
+      };
+      const end = () => { g.removeEventListener('pointermove', onMove); g.removeEventListener('pointerup', end); g.removeEventListener('pointercancel', end); dragging = false; row.classList.remove('drag');
+        const p = row.previousElementSibling, n = row.nextElementSibling; if (moved) reorder(e.id, near(p || document.body) ? p.dataset.id : null, near(n || document.body) ? n.dataset.id : null); if (moved || pending) render(); };
+      g.addEventListener('pointermove', onMove); g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+    } }, icon('grip', 16));
+}
+function entryRow(e, kind, item) {
   const done = h('input', { type: 'checkbox', checked: !!e.done, 'data-key': 'c' + e.id, 'aria-label': 'Done: ' + e.text, onchange: () => { set(e.id, { done: done.checked }); render('c' + e.id); } });
-  return h('div.ent', { class: kind === 'note' ? 'note' : e.done ? 'done' : '' }, kind === 'check' ? done : null,
+  const can = item && kind === 'check' && !e.done, del = () => remove(e.id, 'Entry');
+  const more = h('button.x.more', { 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [can && ['Do this next', () => doNext(item, e.id)], ['Move up', () => nudge(e.id, -1)], ['Move down', () => nudge(e.id, 1)], ['Delete', del]].filter(Boolean)) }, icon('dots', 18));
+  const row = h('div.ent', { class: kind === 'note' ? 'note' : e.done ? 'done' : '', 'data-id': e.id }, kind === 'check' ? done : null,
     editable(e.id, 'text', { label: 'text', multi: true, empty: 'Empty', required: 'Empty' }),
-    kind === 'note' ? h('span.when', {}, dateText(e.order)) : null,
-    h('button.x', { 'aria-label': 'Delete: ' + e.text, onclick: () => remove(e.id, 'Entry') }, icon('close', 16)));
+    kind === 'note' ? h('span.when', {}, dateText(e.made ?? e.order)) : null,
+    h('div.tools', {}, can ? h('button.donext', { title: 'Make this the next step', onclick: () => doNext(item, e.id) }, 'Do next') : null, grip(e, () => row), h('button.x.del', { 'aria-label': 'Delete: ' + e.text, onclick: del }, icon('close', 16)), more));
+  return row;
 }
 function itemView(id) {
   if (!alive(id) || !alive(R[id].sec)) return missing();
   const i = R[id], sec = R[i.sec], paper = sec.kind === 'paper', link = safeLink(i.link);
   const fact = (k, el) => h('div', {}, h('span.k', {}, k), el);
-  const due = h('input', { type: 'date', value: i.due || '', 'aria-label': 'Date', onchange: () => set(id, { due: due.value }) });
+  const dueName = paper ? 'Read by' : sec.kind === 'prep' ? 'Happens on' : 'Due', done = i.status === (paper ? 'read' : 'done');
   const log = all('log', l => l.item === id).sort((a, b) => b.order - a.order);
   const group = g => { const l = entries(g.id), check = g.kind === 'check'; return h('section.grp', {},
     h('div.gh', {}, h('h2', {}, editable(g.id, 'name', { label: 'group name', required: 'Untitled', empty: 'Untitled', plain: true })), check && l.length ? h('span.n', {}, `${l.filter(e => e.done).length} of ${l.length}`) : null,
       h('button.x', { 'aria-label': 'Delete group ' + g.name, onclick: () => remove(g.id, 'Group') }, icon('close', 16))),
-    h('div.panel', {}, l.sort((a, b) => check ? !!a.done - !!b.done : 0).map(e => entryRow(e, g.kind)),
+    h('div.panel', {}, l.sort((a, b) => check ? !!a.done - !!b.done : 0).map(e => entryRow(e, g.kind, paper ? null : id)),
       addLine('g' + g.id, check ? 'Add one' : 'Add a note, $maths$ works', v => { add({ t: 'entry', group: g.id, text: v }); render('g' + g.id); }))); };
   return [h('header.album', {}, h('div.pict', {}, cover(id), h('button.round.swap', { 'aria-label': 'Change cover', title: 'Change cover', onclick: () => { set(id, { cover: coverNo(id) + 1 }, false); render(); } }, icon('art', 17))),
       h('div.meta', {}, h('a.in', { href: '#s/' + i.sec }, sec.name), h('h1', {}, editable(id, 'title', { label: 'title', required: 'Untitled', empty: 'Untitled' })),
         h('div.stands', {}, editable(id, 'stands', { label: paper ? 'reason' : 'where it stands', multi: true, empty: paper ? 'Why do you want to read this?' : 'Where does it stand? One line for future you' })),
         h('div.acts', {}, link ? h('a.btn', { href: link, target: '_blank', rel: 'noopener noreferrer', class: paper ? 'main' : '' }, paper ? 'Open paper' : 'Open link') : null,
-          statusSelect(id)))),
+          h('button.btn', { onclick: () => setStatus(id, done ? (paper ? 'toread' : 'active') : paper ? 'read' : 'done') }, done ? null : icon('tick', 17), done ? (paper ? 'Back to reading list' : 'Make active again') : paper ? 'Mark as read' : 'Mark as finished'), statusSelect(id)))),
     paper ? null : h('section.nextup', {}, h('div', {}, h('span.k', {}, 'Next step'), h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?' }))), i.next ? h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done') : null,
       h('div.takes', {}, h('span', {}, 'Takes'), h('div.seg', { role: 'group', 'aria-label': 'How long will it take?' }, TIMES.map(([v, name]) => h('button', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name))))),
-    h('div.facts', {}, fact(paper ? 'Read by' : sec.kind === 'prep' ? 'Happens on' : 'Due', due),
+    h('div.facts', {}, fact(dueName, dateField(id, dueName)),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
       fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link' }))),
     h('div.lists', {}, groups(id).map(group)),
@@ -420,14 +498,14 @@ function itemView(id) {
 
 // ---------- settings ----------
 const HELP = `:root            --g1, --g2 background colors, --ink text, --soft and --faint
-                 quieter text, --bg base, --on main button, --barh bar height
+                 quieter text, --bg base, --on main button
 nav              sidebar            .topbar   back, forward and search
 .shelf           a titled block     .strip    a sideways row of covers
 .tile            one cover card     .cover    the cover itself
 .row             one list row       .panel    box around a list
 .album           top of a project   .nextup   next step box
 .btn, .btn.main  buttons            .chip     small choice buttons
-#bar             bottom bar         #amb      colored background`;
+#amb             colored background .pop      small menus and the calendar`;
 const EXAMPLE = `/* Example: change anything here */
 .tile .cover { border-radius: 50%; }
 h2 { letter-spacing: 0; }
@@ -457,8 +535,7 @@ function settingsView() {
       line('Font', '', choose('font', 'Font', [['geist', 'Geist'], ['system', 'Device font'], ['serif', 'Serif'], ['mono', 'Mono']])),
       line('Text size', '', slide('size', 'Text size', 80, 130)),
       line('Cover size', '', slide('covers', 'Cover size', 70, 160)),
-      line('Corners', '', choose('corners', 'Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])),
-      line('Bottom bar', 'A next step, shown on section pages', flip('nobar', 'Bottom bar', true)))),
+      line('Corners', '', choose('corners', 'Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])))),
     block('Your own CSS', 'Added on top of the app’s style sheet, live as you type', ta, note,
       h('div.acts', { style: 'margin-top:.75rem' }, h('button.btn', { onclick: () => { ta.value += (ta.value.trim() ? '\n\n' : '') + EXAMPLE; ta.dispatchEvent(new Event('input')); ta.focus(); } }, 'Insert an example'),
         h('button.btn', { onclick: () => { const old = ta.value; if (!old) return; ta.value = ''; setLook({ css: '' }); say(); toast('CSS cleared', 'Undo', () => { setLook({ css: old }); render(); }); } }, 'Clear')),
@@ -643,7 +720,7 @@ addEventListener('storage', e => { // another tab in this browser changed someth
 
 // ---------- drawing ----------
 let pending = false;
-const typing = () => { const a = document.activeElement; return $('#main').contains(a) && /TEXTAREA|INPUT|SELECT/.test(a.tagName) && a.type !== 'checkbox'; };
+const typing = () => { if (dragging || openPop) return true; const a = document.activeElement; return $('#main').contains(a) && /TEXTAREA|INPUT|SELECT/.test(a.tagName) && a.type !== 'checkbox'; };
 function softRender() { if (typing()) pending = true; else render(); }
 document.addEventListener('focusout', () => setTimeout(() => { if (pending && !typing()) render(); }, 250));
 function render(focus) {
@@ -653,7 +730,7 @@ function render(focus) {
   $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : v === 'settings' ? settingsView() : nowView()).flat(Infinity).filter(Boolean));
   if (v + id === render.last) document.querySelectorAll('main details').forEach((d, k) => { d.open = !!open[k]; });
   render.last = v + id;
-  applyLook(); drawNav(); drawBar();
+  applyLook(); drawNav(); drawGlow();
   document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : v === 'settings' ? 'Settings' : 'Home') + ' | Slate';
   if (typeof focus === 'string') document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
@@ -682,6 +759,19 @@ function blobPaths() {
 const blobs = matchMedia('(prefers-reduced-motion:reduce)').matches ? [] : blobPaths().map((path, k) =>
   document.querySelectorAll('#amb i')[k].animate(path.map(([x, y]) => ({ transform: `translate(${x.toFixed(2)}vw,${y.toFixed(2)}vh)` })), { duration: 84000, iterations: Infinity }));
 
+/* Android's share menu opens Slate with ?title=…&text=…&url=…. Turn that into a paper. */
+(function takeShared() {
+  const q = new URLSearchParams(location.search); if (!['title', 'text', 'url'].some(k => q.get(k))) return;
+  history.replaceState(null, '', location.pathname + '#now');
+  const raw = ['url', 'text', 'title'].map(k => q.get(k) || '').join(' '), link = (raw.match(/https?:\/\/\S+/) || [''])[0], no = s => (s.match(/\d{4}\.\d{4,5}/) || [])[0];
+  const clean = s => s.replace(/https?:\/\/\S+/g, '').replace(/^\s*\[?\d{4}\.\d{4,5}(v\d+)?\]?\s*/, '').replace(/\s*[-|]\s*arXiv(\.org)?\s*$/i, '').trim();
+  const title = (clean(q.get('title') || '') || clean(q.get('text') || '') || link).slice(0, 300);
+  const sec = sections().find(s => s.kind === 'paper')?.id || add({ t: 'section', kind: 'paper', name: 'Papers to read', chalk: 'blue' });
+  const have = all('item', i => alive(i.sec) && link && i.link && (i.link === link || (no(link) && no(i.link) === no(link))))[0];
+  const id = have?.id || newItem(sec, title); if (!have) set(id, { link: link || R[id].link });
+  history.replaceState(null, '', location.pathname + '#i/' + id);
+  setTimeout(() => have ? toast('This one is already in your list') : toast('Added to ' + R[sec].name, 'Undo', () => { set(id, { del: true }); go('#s/' + sec); }));
+})();
 applyLook();
 render();
 $('#main').focus({ preventScroll: true });   // so arrow keys and space scroll the page straight away

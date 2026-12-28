@@ -1,5 +1,5 @@
 // Keeps a copy of the page so it opens offline. Your data never passes through here.
-const CACHE = 'slate-11';
+const CACHE = 'slate-12';
 const FILES = ['./', 'app.css', 'app.js', 'vendor/katex.min.js', 'vendor/katex.min.css', 'icon.svg', 'manifest.webmanifest',
   'vendor/fonts/geist-latin-wght-normal.woff2',
   'vendor/fonts/KaTeX_Main-Regular.woff2', 'vendor/fonts/KaTeX_Math-Italic.woff2', 'vendor/fonts/KaTeX_Size1-Regular.woff2',
@@ -9,7 +9,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request.mode === 'navigate' ? './' : e.request, copy)); }
     return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  }).catch(() => caches.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true })));
 });
