@@ -222,8 +222,7 @@ function applyLook() {
   const font = { system: 'system-ui,sans-serif', serif: '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif', mono: 'ui-monospace,"Cascadia Code",Menlo,Consolas,monospace' }[l.font];
   if (font) css.push(`body{font-family:${font}}`);
   if (l.bg === 'plain') css.push('#amb i{display:none}');
-  css.push(`:root{--swirl:${(3000 / num(l.speed, 25, 400)).toFixed(1)}s}`);
-  if (l.still) css.push('#amb i{animation:none}');
+  blobs.forEach(b => { b.updatePlaybackRate(num(l.speed, 25, 400) / 100); l.still || l.bg === 'plain' ? b.pause() : b.playState !== 'running' && b.play(); });
   if (l.nobar) css.push('#bar{display:none!important}:root{--barh:0rem!important}');
   if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.hero,.facts,.row,.chip,.btn,.find,nav a,nav button,dialog,select,input,.tile.first .pict{border-radius:0!important}');
   if (l.corners === 'round') css.push('.cover{border-radius:20px}.cover.th{border-radius:10px!important}.panel,.nextup,.hero,.facts{border-radius:28px}.row{border-radius:16px}.chip,nav a,nav button{border-radius:99px}dialog{border-radius:28px}');
@@ -292,10 +291,16 @@ function askNext(id) {
     h('div.acts', {}, h('button.btn.main', {}, 'Save next step'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Decide later'))));
   i.focus();
 }
+// the same colour with its hue turned by some degrees
+function nearby(hex, turn) {
+  const [r, g, b] = [1, 3, 5].map(n => parseInt(hex.slice(n, n + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2;
+  const hue = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4, sat = !d ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return `hsl(${((hue * 60 - turn + 360) % 360).toFixed(0)} ${(sat * 100).toFixed(0)}% ${(l * 100).toFixed(0)}%)`;
+}
 function drawBar() {
   const id = current(), bar = $('#bar'), root = document.documentElement.style, page = location.hash.startsWith('#i/') && alive(location.hash.slice(3)) ? location.hash.slice(3) : id;
   const l = look(), one = l.bg === 'color' && hexOk(l.color), glow = one ? [one, '', '', one] : page ? inks(page) : INKS[7];
-  root.setProperty('--g1', glow[3]); root.setProperty('--g2', ['#f1b52f', '#e8e2d6', '#c8b7ff'].includes(glow[0]) ? glow[3] : glow[0]); // pale covers would wash out the text root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
+  root.setProperty('--g1', glow[3]); root.setProperty('--g2', nearby(glow[3], one ? 28 : 62));  root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
   const i = id && R[id];
   bar.hidden = !location.hash.startsWith('#s/');   // Home and project pages show the next step themselves
   if (bar.hidden) return bar.replaceChildren();
@@ -655,11 +660,28 @@ function render(focus) {
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('#dlg').open) palette(); return; }
   if (e.key === '/' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) && !$('#dlg').open) { e.preventDefault(); palette(); } });
-// a fresh random path for each background blob on every visit
-document.querySelectorAll('#amb i').forEach(b => {
-  const pick = (lo, hi) => (lo + Math.random() * (hi - lo)).toFixed(3);
-  for (const [k, v] of [['--k1', pick(.36, .58)], ['--k2', pick(.24, .44)], ['--k3', pick(1.2, 2.3)], ['--k4', pick(.2, .36)], ['--d', -pick(0, 200) + 's']]) b.style.setProperty(k, v);
-});
+/* Background: two blobs on random paths, new on every visit. The first heads for random points around the screen, sometimes
+   turning back or cutting through the middle; the second stays roughly on the other side. Paths that come too close are thrown away. */
+function blobPaths() {
+  const rnd = (lo, hi) => lo + Math.random() * (hi - lo), N = 14, STEPS = 18;
+  const curve = p => { const out = []; for (let k = 0; k < N; k++) for (let s = 0; s < STEPS; s++) { const t = s / STEPS, [a, b, c, d] = [-1, 0, 1, 2].map(o => p[(k + o + N) % N]);
+    out.push([0, 1].map(x => .5 * (2 * b[x] + (c[x] - a[x]) * t + (2 * a[x] - 5 * b[x] + 4 * c[x] - d[x]) * t * t + (3 * b[x] - a[x] - 3 * c[x] + d[x]) * t * t * t))); } out.push(out[0]); return out; };
+  let best, far = -1;
+  for (let n = 0; n < 200 && far < 34; n++) {   // 34 is about a third of the screen
+    let th = rnd(0, 6.28); const one = [], two = [];
+    for (let k = 0; k < N; k++) {
+      th += rnd(.5, 1.5) * (Math.random() < .62 ? 1 : -1);
+      const near = rnd(.1, 1.1), wide = rnd(Math.max(.7, 1.35 - near), 1.15), [r, q] = Math.random() < .5 ? [near, wide] : [wide, near], off = th + Math.PI + rnd(-.6, .6);
+      one.push([39 * r * Math.cos(th), 36 * r * Math.sin(th)]); two.push([39 * q * Math.cos(off), 36 * q * Math.sin(off)]);
+    }
+    const A = curve(one), B = curve(two), gap = Math.min(...A.map((p, k) => Math.hypot(p[0] - B[k][0], p[1] - B[k][1])));
+    if (gap > far) { far = gap; best = [A, B]; }
+  }
+  return best;
+}
+const blobs = matchMedia('(prefers-reduced-motion:reduce)').matches ? [] : blobPaths().map((path, k) =>
+  document.querySelectorAll('#amb i')[k].animate(path.map(([x, y]) => ({ transform: `translate(${x.toFixed(2)}vw,${y.toFixed(2)}vh)` })), { duration: 84000, iterations: Infinity }));
+
 applyLook();
 render();
 idle();

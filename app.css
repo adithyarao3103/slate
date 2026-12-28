@@ -1,5 +1,5 @@
 @font-face{font-family:Geist;src:url(vendor/fonts/geist-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
-:root{color-scheme:dark;--bg:#0c0a0e;--ink:#f3f1f6;--soft:#b9b3c1;--faint:#968fa1;--g:255,255,255;--solid:#232027;--side:rgba(8,6,10,.34);--barbg:rgba(9,7,11,.93);--on:#f6f4f8;--on-ink:#141217;--alert:#ff93a2;--glow:.54;--barh:4.75rem}
+:root{color-scheme:dark;--bg:#0c0a0e;--ink:#f3f1f6;--soft:#b9b3c1;--faint:#968fa1;--g:255,255,255;--solid:#232027;--side:rgba(8,6,10,.34);--barbg:rgba(9,7,11,.93);--on:#f6f4f8;--on-ink:#141217;--alert:#ff93a2;--glow:.62;--barh:4.75rem}
 :root[data-theme=light]{color-scheme:light;--bg:#f6f4f8;--ink:#16141a;--soft:#565260;--faint:#6d6877;--g:22,16,30;--solid:#fff;--side:rgba(255,255,255,.5);--barbg:rgba(255,255,255,.95);--on:#16141a;--on-ink:#fff;--alert:#b3213a;--glow:.17}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;background:var(--bg)}
@@ -14,18 +14,12 @@ a{color:inherit;text-decoration:none}h1,h2,p{margin:0}svg{display:block;flex:non
 @property --g1{syntax:"<color>";inherits:true;initial-value:#17606a}
 @property --g2{syntax:"<color>";inherits:true;initial-value:#0f2236}
 :root{transition:--g1 1s,--g2 1s}
-/* two large blobs wandering. Four separate motions overlap, each with its own length (--k1 to --k4, picked at random
-   by app.js on every visit), so the path does not visibly repeat. --swirl sets the overall speed. */
+/* two large blobs. app.js moves them along random paths that keep them apart */
 #amb{position:fixed;inset:0;z-index:-1;overflow:hidden;background:var(--bg)}
-#amb i{position:absolute;left:50%;top:50%;width:100vmax;height:100vmax;margin:-50vmax;border-radius:50%;opacity:var(--glow);will-change:transform,translate,rotate,scale;
-  animation:sway calc(var(--swirl,30s)*var(--k1,.45)) cubic-bezier(.37,0,.63,1) var(--d,0s) infinite alternate,rise calc(var(--swirl,30s)*var(--k2,.33)) cubic-bezier(.37,0,.63,1) var(--d,0s) infinite alternate,turn calc(var(--swirl,30s)*var(--k3,1.7)) linear var(--d,0s) infinite var(--way,normal),swell calc(var(--swirl,30s)*var(--k4,.27)) ease-in-out var(--d,0s) infinite alternate}
-#amb i:nth-child(1){--side:1;background:radial-gradient(closest-side,var(--g1),color-mix(in oklab,var(--g1) 62%,transparent) 38%,color-mix(in oklab,var(--g1) 18%,transparent) 72%,transparent)}
-#amb i:nth-child(2){--side:-1;--way:reverse;background:radial-gradient(closest-side,var(--g2),color-mix(in oklab,var(--g2) 62%,transparent) 38%,color-mix(in oklab,var(--g2) 18%,transparent) 72%,transparent)}
+#amb i{position:absolute;left:50%;top:50%;width:max(74vw,92vh);height:max(74vw,92vh);margin:calc(max(74vw,92vh)/-2);border-radius:50%;opacity:var(--glow);will-change:transform}
+#amb i:nth-child(1){background:radial-gradient(closest-side,var(--g1),color-mix(in oklab,var(--g1) 74%,transparent) 30%,color-mix(in oklab,var(--g1) 24%,transparent) 66%,transparent);transform:translate(-32vw,-20vh)}
+#amb i:nth-child(2){background:radial-gradient(closest-side,var(--g2),color-mix(in oklab,var(--g2) 74%,transparent) 30%,color-mix(in oklab,var(--g2) 24%,transparent) 66%,transparent);transform:translate(32vw,20vh)}
 #amb i:nth-child(3){display:none}
-@keyframes sway{from{transform:translateX(calc(var(--side)*25vmax))}to{transform:translateX(calc(var(--side)*-17vmax))}}
-@keyframes rise{from{translate:-17vmax -7vmax}to{translate:17vmax 7vmax}}
-@keyframes turn{to{rotate:360deg}}
-@keyframes swell{from{scale:.78}to{scale:1.22}}
 
 /* sidebar */
 nav{position:sticky;top:0;height:100vh;height:100dvh;padding:1rem .75rem calc(var(--barh) + .75rem);background:var(--side);display:flex;flex-direction:column;gap:2px;overflow-y:auto;scrollbar-width:none}
