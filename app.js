@@ -205,7 +205,8 @@ function toast(text, action, fn) {
 
 // ---------- navigation ----------
 /* The look is one record called "look", so it syncs like everything else. An empty value means "use the default". */
-const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', css: '' };
+const LOOK = { mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'geist', size: 100, corners: 'soft', covers: 100, button: '', icon: 'pentagon', css: '' };
+const ICONS = { pentagon: 'Pentagon', blobs: 'Blobs', tick: 'Tick', tiles: 'Tiles', arcs: 'Arcs', letter: 'Letter', glass: 'Glass' };
 const look = () => Object.fromEntries(Object.entries(LOOK).map(([k, v]) => [k, R.look?.[k] ?? (k === 'mode' && LS.get('theme') || v)]));
 const safeMode = new URLSearchParams(location.search).has('safe');   // add ?safe to the address to open the app without your own CSS
 const hexOk = c => /^#[0-9a-f]{6}$/i.test(c || '') ? c : null;
@@ -215,7 +216,16 @@ function setLook(patch) {
   Object.assign(R.look, patch, { m: Date.now() }); save(); applyLook(); drawGlow();
 }
 const styleTag = id => document.getElementById(id) || document.head.appendChild(h('style', { id }));
+// the browser reads these links when it installs Slate, so the chosen icon is the one it uses
+function applyIcon(name) {
+  const put = (rel, href) => { const l = document.querySelector(`link[rel="${rel}"]`); if (l && l.getAttribute('href') !== href) l.setAttribute('href', href); };
+  put('icon', `icons/${name}.svg`); put('apple-touch-icon', `icons/${name}-full.png`);
+  put('manifest', name === LOOK.icon ? 'manifest.webmanifest?v=3' : `icons/${name}.webmanifest`);
+  const logo = $('.brand img'); if (logo) logo.src = `icons/${name}.svg`;
+}
+const iconName = () => ICONS[look().icon] ? look().icon : LOOK.icon;
 function applyLook() {
+  applyIcon(iconName());
   const l = look(), dark = l.mode === 'dark' || (l.mode === 'system' && matchMedia('(prefers-color-scheme:dark)').matches), g = num(l.glow, 1, 200) / 100, k = num(l.covers, 70, 160) / 100;
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const css = [`html{font-size:${num(l.size, 80, 130)}%}`, `:root{--glow:${(.54 * g).toFixed(2)}}:root[data-theme=light]{--glow:${(.17 * g).toFixed(2)}}`];
@@ -238,7 +248,7 @@ function drawNav() {
   const link = (href, ic, name, n) => h('a', { href, 'aria-current': curSec === href ? 'page' : null, onclick: () => menu(false) }, icon(ic, 19), h('span.name', {}, name), n ? h('span.n', {}, n) : null);
   const secs = sections(), recent = all('item', i => alive(i.sec) && R[i.sec].kind === 'project' && i.status === 'active').sort((a, b) => (b.touched || 0) - (a.touched || 0)).slice(0, 5);
   $('#nav').replaceChildren(
-    h('div.brand', {}, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), 'Slate'),
+    h('div.brand', {}, h('img', { src: `icons/${iconName()}.svg`, alt: '', width: 28, height: 28 }), 'Slate'),
     link('#now', 'now', 'Home'),
     ...secs.map(s => link('#s/' + s.id, s.kind, s.name, items(s.id).filter(i => !['done', 'paused', 'read'].includes(i.status)).length)),
     h('button', { onclick: () => sectionDialog() }, icon('plus', 19), 'New section'),
@@ -536,6 +546,9 @@ function settingsView() {
       line('Text size', '', slide('size', 'Text size', 80, 130)),
       line('Cover size', '', slide('covers', 'Cover size', 70, 160)),
       line('Corners', '', choose('corners', 'Corners', [['square', 'Square'], ['soft', 'Soft'], ['round', 'Round']])))),
+    block('App icon', 'For the taskbar, dock and home screen', h('div.panel.icons', {},
+      h('div.iconrow', { role: 'group', 'aria-label': 'App icon' }, Object.entries(ICONS).map(([k, name]) => h('button.iconpick', { 'aria-pressed': String(iconName() === k), 'data-key': 'icon' + k, onclick: () => { setLook({ icon: k }); render('icon' + k); } }, h('img', { src: `icons/${k}.svg`, alt: '', width: 40, height: 40 }), h('span', {}, name)))),
+      h('p.hint', {}, 'The logo and browser tab change right away. Your computer or tablet only picks up the icon when Slate is installed, so if it is already installed: choose an icon, wait until it says Synced, uninstall Slate without deleting its data, then install it again from the browser. On an iPad or iPhone, removing Slate also removes its data there, so you will need your access token to set up sync again.'))),
     block('Your own CSS', 'Added on top of the app’s style sheet, live as you type', ta, note,
       h('div.acts', { style: 'margin-top:.75rem' }, h('button.btn', { onclick: () => { ta.value += (ta.value.trim() ? '\n\n' : '') + EXAMPLE; ta.dispatchEvent(new Event('input')); ta.focus(); } }, 'Insert an example'),
         h('button.btn', { onclick: () => { const old = ta.value; if (!old) return; ta.value = ''; setLook({ css: '' }); say(); toast('CSS cleared', 'Undo', () => { setLook({ css: old }); render(); }); } }, 'Clear')),

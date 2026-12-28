@@ -7,17 +7,17 @@
  "theme_color": "#0c0a0e",
  "icons": [
   {
-   "src": "slate-icon-192.png",
+   "src": "icons/pentagon-192.png",
    "sizes": "192x192",
    "type": "image/png"
   },
   {
-   "src": "slate-icon-512.png",
+   "src": "icons/pentagon-512.png",
    "sizes": "512x512",
    "type": "image/png"
   },
   {
-   "src": "slate-icon-maskable.png",
+   "src": "icons/pentagon-full.png",
    "sizes": "512x512",
    "type": "image/png",
    "purpose": "maskable"
@@ -31,5 +31,6 @@
    "text": "text",
    "url": "url"
   }
- }
+ },
+ "scope": "./"
 }

@@ -268,3 +268,8 @@ body{padding-top:var(--top)}
 nav.open{padding-top:calc(var(--top) + 1rem)}
 @media (min-width:52.01rem){main,nav{height:calc(100vh - var(--top));height:calc(100dvh - var(--top))}}
 @media (max-width:52rem){body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);z-index:6;background:var(--barbg);backdrop-filter:blur(28px)}}
+
+/* icon chooser */
+.icons{max-width:56rem;padding:1rem 1.125rem}.iconrow{display:grid;grid-template-columns:repeat(auto-fill,minmax(5.25rem,1fr));gap:.375rem}
+.iconpick{display:grid;justify-items:center;gap:.5rem;border:0;border-radius:12px;background:none;padding:.875rem .25rem .625rem;font-size:.8125rem;color:var(--soft)}
+.iconpick:hover{background:rgba(var(--g),.08)}.iconpick[aria-pressed=true]{background:rgba(var(--g),.14);color:var(--ink);font-weight:550}
