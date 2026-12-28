@@ -117,9 +117,18 @@ function coverNo(id) {
   return l.findIndex(([k]) => k === id) + { project: 0, paper: 23, prep: 46 }[R[i.sec]?.kind || 'project'];
 }
 const inks = id => { const n = coverNo(id); return INKS[(n + 3 * Math.floor(n / 10)) % 10]; };
+// Covers are tinted glass: a see-through base, soft light behind, then the drawing in translucent strokes and a sheen on top
+let glassNo = 0;
 function cover(id, cls = '') {
-  const [bg, a, b] = inks(id), s = h('span.cover', { class: cls, 'aria-hidden': 'true' });
-  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect width="100" height="100" fill="${bg}"/>${DRAW[coverNo(id) % 10](a, b)}</svg>`;
+  const n = coverNo(id) % 10, [hue, , , deep, light] = inks(id), k = 'g' + ++glassNo, s = h('span.cover', { class: cls, 'aria-hidden': 'true' });
+  const stops = l => l.map(([o, c, v]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${v}"/>`).join('');
+  const lin = (name, l) => `<linearGradient id="${k + name}" gradientUnits="userSpaceOnUse" x1="8" y1="4" x2="92" y2="98">${stops(l)}</linearGradient>`;
+  const rad = (name, x, y, r, l) => `<radialGradient id="${k + name}" gradientUnits="userSpaceOnUse" cx="${x}" cy="${y}" r="${r}">${stops(l)}</radialGradient>`;
+  const u = name => `url(#${k + name})`, box = f => `<rect width="100" height="100" fill="${f}"/>`, art = (x, y) => DRAW[n](x, y);
+  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs>${
+    lin('b', [[0, deep, .62], [1, '#0b0910', .62]])}${rad('l', 22 + n * 5, 14, 78, [[0, light, .62], [.5, hue, .3], [1, hue, 0]])}${rad('m', 92 - n * 4, 104, 70, [[0, hue, .85], [1, hue, 0]])}${
+    lin('w', [[0, '#fff', .96], [.55, '#fff', .62], [1, light, .4]])}${lin('t', [[0, light, .5], [1, light, .95]])}${lin('s', [[0, '#fff', .3], [.38, '#fff', .05], [.4, '#fff', 0]])}</defs>${
+    box(u('b')) + box(u('l')) + box(u('m'))}${cls.includes('th') ? '' : `<g transform="translate(1.200 2.200)" opacity=".2">${art('#000', '#000')}</g>`}${art(u('w'), u('t'))}${box(u('s'))}</svg>`;
   return s;
 }
 const emblem = id => cover(id, 'th');
