@@ -1,0 +1,562 @@
+'use strict';
+/* Slate: projects, papers and to-dos.
+   Everything is a flat list of small records (section, item, group, entry, log), kept in this browser
+   and, once connected, in data.json inside your own private GitHub repo. */
+
+// ---------- storage ----------
+const LS = { get: k => { try { return JSON.parse(localStorage.getItem('slate.' + k)); } catch { return null; } },
+             set: (k, v) => { try { localStorage.setItem('slate.' + k, JSON.stringify(v)); return true; } catch { return false; } },
+             del: k => { try { localStorage.removeItem('slate.' + k); } catch {} } };
+const DEFAULTS = {
+  projects: { t: 'section', name: 'Projects', kind: 'project', chalk: 'yellow', order: 1, m: 0 },
+  papers:   { t: 'section', name: 'Papers to read', kind: 'paper', chalk: 'blue', order: 2, m: 0 } };
+let R = LS.get('data') || structuredClone(DEFAULTS);
+let base = LS.get('base') || {};
+let cfg = LS.get('cfg');
+let sync = { state: cfg ? 'wait' : 'local', msg: '', at: LS.get('at') };
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const all = (t, f = () => true) => Object.entries(R).filter(([, r]) => r.t === t && !r.del && f(r)).map(([id, r]) => ({ id, ...r }));
+const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : 1);
+const sections = () => all('section').sort(byOrder);
+const items = sec => all('item', r => r.sec === sec);
+const groups = item => all('group', r => r.item === item).sort(byOrder);
+const entries = g => all('entry', r => r.group === g).sort(byOrder);
+const alive = id => R[id] && !R[id].del;
+
+function save() {
+  if (!LS.set('data', R)) toast('This browser is not saving data. Private browsing or full storage can cause that.');
+  if (cfg) { sync.state = 'wait'; schedule(); }
+  drawSync();
+}
+function touchParent(r) {
+  const id = r.t === 'item' ? null : r.item || (r.group && R[r.group]?.item);
+  if (id && R[id]) Object.assign(R[id], { touched: Date.now(), m: Date.now() });
+}
+function set(id, patch, touch = true) {
+  if (!R[id]) return;
+  Object.assign(R[id], patch, { m: Date.now() });
+  if (touch) { if (R[id].t === 'item') R[id].touched = Date.now(); else touchParent(R[id]); }
+  save();
+}
+function add(rec) {
+  const id = uid();
+  R[id] = { order: Date.now(), ...rec, m: Date.now() };
+  touchParent(R[id]); save();
+  return id;
+}
+function remove(id, what, then) {
+  set(id, { del: true }); then ? go(then) : render();
+  toast(what + ' deleted', 'Undo', () => { set(id, { del: false }); render(); });
+}
+function newItem(sec, title) {
+  const kind = R[sec].kind, link = title.match(/https?:\/\/\S+/)?.[0], ax = title.match(/\b\d{4}\.\d{4,5}(v\d+)?\b/)?.[0];
+  if (link) title = title.replace(link, '').trim() || link;
+  const id = add({ t: 'item', sec, title, link: link || (ax ? 'https://arxiv.org/abs/' + ax : ''), status: kind === 'paper' ? 'toread' : 'active', touched: Date.now(), made: Date.now() });
+  const g = { project: [['To do', 'check'], ['Calculations', 'check'], ['Results', 'note']], paper: [['Notes', 'note']], prep: [['To prepare', 'check'], ['Notes', 'note']] }[kind];
+  g.forEach(([name, kind], i) => add({ t: 'group', item: id, name, kind, order: i + 1 }));
+  return id;
+}
+
+// ---------- small helpers ----------
+function h(tag, props, ...kids) {
+  const [t, ...c] = tag.split('.'), e = document.createElement(t);
+  if (c.length) e.className = c.join(' ');
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked') e[k] = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k === 'class') e.className += ' ' + v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.flat(Infinity).filter(k => k != null && k !== false && k !== ''));
+  return e;
+}
+const $ = s => document.querySelector(s);
+const ICON = {
+  now: '<path d="M4 11 12 4l8 7v8.500a1 1 0 0 1-1 1h-4.500V15h-5v5.500H5a1 1 0 0 1-1-1z"/>', project: '<path d="m12 4 8 4.200-8 4.200-8-4.200z"/><path d="m4.500 12.400 7.500 3.900 7.500-3.900M4.500 16.400 12 20.300l7.500-3.900"/>',
+  paper: '<path d="M12 6.500C10 5 7 4.600 4 5v13.500c3-.4 6 0 8 1.500 2-1.500 5-1.900 8-1.500V5c-3-.4-6 0-8 1.500zM12 6.500V20"/>', prep: '<rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>',
+  plus: '<path d="M12 5.500v13M5.500 12h13"/>', search: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/>', menu: '<path d="M5 7h14M5 12h14M5 17h14"/>', back: '<path d="m14 6-6 6 6 6"/>', fwd: '<path d="m10 6 6 6-6 6"/>',
+  up: '<path d="m6 14.500 6-6 6 6"/>', down: '<path d="m6 9.500 6 6 6-6"/>', close: '<path d="m7 7 10 10M17 7 7 17"/>', theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>', tick: '<path d="m5.500 12.500 4.500 4.500 9-10"/>',
+  art: '<path d="M20 12a8 8 0 1 1-2.400-5.700M20 4v4h-4"/>' };
+function icon(name, size = 18) { const s = h('span.ic', { 'aria-hidden': 'true' }); s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`; return s; }
+
+// ---------- cover art ----------
+// Ten drawings and ten colour sets: [background, main, second, glow used for the app background, accent]
+const INKS = [['#e4512b', '#ffe9d2', '#1d2350', '#b23a1a', '#ff9670'], ['#143f9e', '#9ad6ff', '#ffffff', '#1c56c8', '#8ccbff'], ['#0f5e4c', '#f5d565', '#e9faf2', '#12806a', '#7fe0c0'], ['#5b2aa3', '#ffa3cf', '#ffffff', '#6f35c4', '#d3a8ff'], ['#d41f5a', '#ffd5e0', '#2c0819', '#b01a4c', '#ff8fb2'],
+  ['#f1b52f', '#1d1c28', '#d53f1f', '#a87812', '#ffd06a'], ['#e8e2d6', '#d02f2f', '#1b1b1f', '#7d3a36', '#f0b9b0'], ['#0f2236', '#4fcdc3', '#f3f3f3', '#17606a', '#7fe3da'], ['#c8b7ff', '#2b1b60', '#ff5d3b', '#5c46b8', '#cdbdff'], ['#1a191d', '#ff8d40', '#f7f0e1', '#8a4418', '#ffb078']];
+const f1 = n => n.toFixed(1), ring = (n, r, cx = 50, cy = 50, rot = -90) => Array.from({ length: n }, (_, k) => { const t = (rot + 360 * k / n) * Math.PI / 180; return [cx + r * Math.cos(t), cy + r * Math.sin(t)]; });
+const pts = l => l.map(p => p.map(f1).join(',')).join(' '), seg = (p, q, c, w) => `<path d="M${pts([p])}L${pts([q])}" stroke="${c}" stroke-width="${w}"/>`, dotAt = (p, r, c) => `<circle cx="${f1(p[0])}" cy="${f1(p[1])}" r="${r}" fill="${c}"/>`;
+const range = n => Array.from({ length: n }, (_, k) => k);
+const DRAW = [
+  // two graphs glued along one line
+  (a, b) => `<path d="M58 22 16 34v36l42 10z" fill="${a}"/><path d="M58 22 92 51 58 80z" fill="${b}"/>` + seg([58, 12], [58, 90], a, 2.5) + [[16, 34], [16, 70], [92, 51]].map(p => dotAt(p, 4.5, b)).join('') + [[58, 22], [58, 80]].map(p => dotAt(p, 4.5, a)).join(''),
+  // pentagon loop with outer legs
+  (a, b) => range(7).map(k => `<polygon points="${pts(ring(5, 30 - k * 4, 50, 52, -90 + k * 9))}" stroke="${k ? a : b}" stroke-width="${k ? 1.3 : 3}"/>`).join('') + ring(5, 30, 50, 52).map((p, k) => seg(p, ring(5, 60, 50, 52)[k], b, 3) + dotAt(p, 3.6, a)).join(''),
+  // a tower of spins
+  (a, b) => range(8).map(k => `<path d="M${6 + k * 5.500} 86a${44 - k * 5.500} ${44 - k * 5.500} 0 0 1 ${88 - k * 11} 0" stroke="${k % 2 ? b : a}" stroke-width="3.600"/>`).join('') + dotAt([50, 24], 7, b),
+  // lines sweeping out a curve
+  (a, b) => range(21).map(k => seg([6 + k * 4.400, 94], [94, 94 - k * 4.400], a, .9)).join('') + range(21).map(k => seg([94 - k * 4.400, 6], [6, 6 + k * 4.400], b, .9)).join(''),
+  // a one-handed spiral
+  (a, b) => range(150).map(k => { const r = 3.500 * Math.sqrt(k), t = k * 2.39996; return dotAt([50 + r * Math.cos(t), 50 + r * Math.sin(t)], f1(.6 + r / 21), k % 3 ? a : b); }).join(''),
+  // a curve that closes only after going round twice
+  (a, b) => [0, .25].map((s, j) => `<polyline points="${pts(range(241).map(k => { const t = k * Math.PI / 120; return [50 + 40 * Math.sin(3 * t + s), 50 + 40 * Math.sin(4 * t)]; }))}" stroke="${j ? b : a}" stroke-width="${j ? 1.4 : 3.200}"/>`).join(''),
+  // planes through a common line
+  (a, b) => range(6).map(k => `<path d="M${18 + k * 3} ${14 + k * 9}l54 ${8 - k * 3}v28l-54 ${-8 + k * 3}z" fill="${k % 2 ? a : b}" opacity="${.35 + k * .1}"/>`).join(''),
+  // geodesics in a hyperbolic disk
+  (a, b) => { const out = []; for (let j = 0; j < 3; j++) for (let k = 0; k < 6 * (j + 1); k++) { const n = 6 * (j + 1), th = 2 * Math.PI * k / n + j * .26, w = 1.25 * Math.PI / n / 1.25, P = [th - w, th + w].map(t => [50 + 42 * Math.cos(t), 50 + 42 * Math.sin(t)]), r = 42 * Math.tan(w); out.push(`<path d="M${pts([P[0]])}A${f1(r)} ${f1(r)} 0 0 0 ${pts([P[1]])}" stroke="${j === 1 ? b : a}" stroke-width="${2.200 - j * .6}"/>`); } return `<circle cx="50" cy="50" r="42" stroke="${b}" stroke-width="2.500"/>` + out.join(''); },
+  // waves from four points
+  (a, b) => [[28, 28], [72, 28], [28, 72], [72, 72]].map((p, j) => range(6).map(k => `<circle cx="${p[0]}" cy="${p[1]}" r="${5 + k * 7}" stroke="${j % 3 ? a : b}" stroke-width="1.200"/>`).join('') + dotAt(p, 3.400, j % 3 ? a : b)).join(''),
+  // a branching network
+  (a, b) => { let o = ''; for (let l = 0; l < 5; l++) { const n = 2 ** l, y = 14 + l * 18; for (let k = 0; k < n; k++) { const x = 100 * (k + .5) / n; if (l < 4) for (const s of [0, 1]) o += seg([x, y], [100 * (2 * k + s + .5) / (2 * n), y + 18], a, 1.700); o += dotAt([x, y], f1(6 - l), l % 2 ? a : b); } } return o; }];
+function coverNo(id) {
+  const i = R[id]; if (Number.isInteger(i.cover)) return i.cover;
+  const l = Object.entries(R).filter(([, r]) => r.t === 'item' && r.sec === i.sec).sort((a, b) => (a[1].order || 0) - (b[1].order || 0) || (a[0] < b[0] ? -1 : 1));
+  return l.findIndex(([k]) => k === id) + { project: 0, paper: 23, prep: 46 }[R[i.sec]?.kind || 'project'];
+}
+const inks = id => { const n = coverNo(id); return INKS[(n + 3 * Math.floor(n / 10)) % 10]; };
+function cover(id, cls = '') {
+  const [bg, a, b] = inks(id), s = h('span.cover', { class: cls, 'aria-hidden': 'true' });
+  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect width="100" height="100" fill="${bg}"/>${DRAW[coverNo(id) % 10](a, b)}</svg>`;
+  return s;
+}
+const emblem = id => cover(id, 'th');
+const go = hash => { if (location.hash === hash) render(); else location.hash = hash; };
+const DAY = 864e5;
+const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+function daysTo(due) { const [y, m, d] = due.split('-').map(Number); return Math.round((new Date(y, m - 1, d) - midnight(new Date())) / DAY); }
+function dueText(due) {
+  const n = daysTo(due), [y, m, d] = due.split('-').map(Number);
+  if (n === 0) return 'Today'; if (n === 1) return 'Tomorrow'; if (n === -1) return 'Yesterday';
+  if (n > 1 && n < 7) return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long' });
+  return dateText(new Date(y, m - 1, d));
+}
+const dateText = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: new Date(d).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+function ago(ts) {
+  const n = Math.round((midnight(new Date()) - midnight(new Date(ts))) / DAY);
+  return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 14 ? n + ' days ago' : n < 60 ? Math.round(n / 7) + ' weeks ago' : Math.round(n / 30) + ' months ago';
+}
+const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
+
+// Text with $maths$, $$display maths$$ and links
+function rich(text) {
+  return String(text).split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|https?:\/\/[^\s)]+)/).map(p => {
+    if (/^\$[\s\S]+\$$/.test(p) && window.katex) {
+      const big = p.startsWith('$$'), s = h('span');
+      try { katex.render(p.slice(big ? 2 : 1, big ? -2 : -1), s, { displayMode: big, throwOnError: false, trust: false }); return s; } catch { return p; }
+    }
+    if (/^https?:/.test(p)) return h('a', { href: p, target: '_blank', rel: 'noopener noreferrer' }, p.replace(/^https?:\/\/(www\.)?/, ''));
+    return p;
+  });
+}
+
+// Text that turns into an input when clicked. Saves as you type.
+function editable(id, field, o = {}) {
+  const box = h('div.ed');
+  const show = () => {
+    const v = R[id]?.[field] || '';
+    box.replaceChildren(h('div.ed-v', { class: v ? '' : 'empty', tabindex: 0, role: 'button', 'aria-label': `Edit ${o.label}${v ? ': ' + v : ''}`,
+      onclick: e => { if (!e.target.closest('a') && !String(getSelection())) edit(); },
+      onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); edit(); } } },
+      v ? (o.plain ? v : rich(v)) : o.empty));
+  };
+  const edit = () => {
+    const before = R[id]?.[field] || '';
+    const ta = h('textarea', { rows: 1, 'aria-label': o.label, placeholder: o.empty, value: before,
+      oninput: () => { fit(); set(id, { [field]: ta.value }); },
+      onblur: () => {
+        const v = ta.value.trim();
+        if (!v && o.required) set(id, { [field]: before || o.required }); else if (v !== (R[id]?.[field] || '')) set(id, { [field]: v });
+        show();
+      },
+      onkeydown: e => {
+        if (e.isComposing) return;
+        if (e.key === 'Escape') { ta.value = before; set(id, { [field]: before }); ta.blur(); }
+        else if (e.key === 'Enter' && ((!o.multi && !e.shiftKey) || e.metaKey || e.ctrlKey)) { e.preventDefault(); ta.blur(); }
+      } });
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+    box.replaceChildren(ta); fit(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  };
+  show();
+  return box;
+}
+function addLine(key, label, onadd, big) {
+  const i = h('input', { type: 'text', placeholder: label, 'aria-label': label, 'data-key': key, enterkeyhint: 'done', autocomplete: 'off' });
+  return h('form.addline', { onsubmit: e => { e.preventDefault(); const v = i.value.trim(); if (v) { i.value = ''; onadd(v); } } }, icon('plus'), i);
+}
+let toastTimer;
+function toast(text, action, fn) {
+  const t = $('#toast');
+  t.replaceChildren(h('span', {}, text), action ? h('button', { onclick: () => { t.classList.remove('on'); fn(); } }, action) : h('span'));
+  t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 7000);
+}
+
+// ---------- navigation ----------
+const theme = () => LS.get('theme') || 'dark';
+const applyTheme = () => { document.documentElement.dataset.theme = theme(); };
+function drawNav() {
+  const cur = location.hash || '#now', curSec = cur.startsWith('#i/') ? '#s/' + R[cur.slice(3)]?.sec : cur, open = $('#nav').classList.contains('open');
+  const link = (href, ic, name, n) => h('a', { href, 'aria-current': curSec === href ? 'page' : null, onclick: () => menu(false) }, icon(ic, 19), h('span.name', {}, name), n ? h('span.n', {}, n) : null);
+  const secs = sections(), recent = all('item', i => alive(i.sec) && R[i.sec].kind === 'project' && i.status === 'active').sort((a, b) => (b.touched || 0) - (a.touched || 0)).slice(0, 7);
+  $('#nav').replaceChildren(
+    h('div.brand', {}, h('img', { src: 'icon.svg', alt: '', width: 28, height: 28 }), 'Slate'),
+    link('#now', 'now', 'Home'),
+    ...secs.map(s => link('#s/' + s.id, s.kind, s.name, items(s.id).filter(i => !['done', 'paused', 'read'].includes(i.status)).length)),
+    h('button', { onclick: () => sectionDialog() }, icon('plus', 19), 'New section'),
+    recent.length ? h('div.recent', {}, h('p', {}, 'Recent'), recent.map(i => h('a', { href: '#i/' + i.id, class: 'mini', 'aria-current': cur === '#i/' + i.id ? 'page' : null, onclick: () => menu(false) }, emblem(i.id), h('span.name', {}, i.title)))) : '',
+    h('div.low', {}, h('button', { onclick: () => { LS.set('theme', theme() === 'dark' ? 'light' : 'dark'); applyTheme(); drawNav(); } }, icon('theme', 19), theme() === 'dark' ? 'Light mode' : 'Dark mode'),
+      h('button', { id: 'sync', onclick: syncDialog })));
+  $('#tabs').replaceChildren(...[['#now', 'now', 'Home'], ...secs.slice(0, 2).map(s => ['#s/' + s.id, s.kind, s.name.length > 10 ? s.name.split(' ')[0] : s.name])].map(([href, ic, name]) =>
+      h('a', { href, 'aria-current': curSec === href && !open ? 'page' : null, onclick: () => { menu(false); if (location.hash === href) scrollTo(0, 0); } }, icon(ic, 22), h('span', {}, name))),
+    h('button', { onclick: () => { menu(false); palette(); } }, icon('search', 22), h('span', {}, 'Search')),
+    h('button', { 'aria-expanded': String(open), onclick: () => menu(!open) }, icon('menu', 22), h('span', {}, 'Menu')));
+  drawSync();
+}
+function menu(on) { if ($('#nav').classList.contains('open') !== on) { $('#nav').classList.toggle('open', on); drawNav(); } }
+function drawSync() {
+  const b = $('#sync'); if (!b) return;
+  b.replaceChildren(h('span.dot', { class: sync.state }), h('span', {}, { local: 'Only on this device. Set up sync', wait: 'Saving…', busy: 'Saving…', offline: 'Offline. Will sync later',
+    ok: 'Synced ' + (sync.at ? new Date(sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''), error: 'Sync problem. See what to do' }[sync.state]));
+}
+const topbar = () => h('div.topbar', {}, h('button.round', { 'aria-label': 'Back', onclick: () => history.back() }, icon('back', 20)), h('button.round', { 'aria-label': 'Forward', onclick: () => history.forward() }, icon('fwd', 20)),
+  h('button.find', { onclick: palette }, icon('search'), h('span', {}, 'Search, or add something'), h('kbd', {}, /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K')));
+
+// ---------- the bar at the bottom: a next step that fits the time you have ----------
+const TIMES = [[30, '30 minutes'], [120, '2 hours'], [480, 'Full day']];
+let have = LS.get('time') || 120, skipped = [];
+let picked = null;   // the project chosen with “Something else”
+function candidates() {
+  const list = all('item', i => alive(i.sec) && i.status === 'active' && R[i.sec].kind !== 'paper');
+  const urgent = i => i.due && daysTo(i.due) <= 7 ? 0 : 1;
+  const fits = list.filter(i => i.next && !i.wait && (i.time || 0) <= have)
+    .sort((a, b) => urgent(a) - urgent(b) || (urgent(a) ? 0 : a.due < b.due ? -1 : 1) || (b.time || 0) - (a.time || 0) || (a.touched || 0) - (b.touched || 0));
+  return { list, fits };
+}
+const current = () => { const { fits } = candidates(); return (fits.find(i => i.id === picked) || fits[0])?.id || null; };
+function skip() {
+  const id = current(), l = candidates().fits.filter(i => i.id !== id);
+  skipped.push(id); let left = l.filter(i => !skipped.includes(i.id)); if (!left.length) { skipped = [id]; left = l; }
+  if (!left.length) return toast('Nothing else fits that time.');
+  picked = left[0].id; render('skip');
+}
+function finish(id) {
+  if (!id || !R[id].next) return;
+  add({ t: 'log', item: id, text: R[id].next }); set(id, { next: '', time: null });
+  render(); askNext(id);
+}
+function askNext(id) {
+  const i = h('input', { type: 'text', 'aria-label': 'Next step', placeholder: 'One small thing you could start on straight away', autocomplete: 'off' });
+  dialog(h('form', { onsubmit: e => { e.preventDefault(); const v = i.value.trim(); if (!v) return i.focus(); set(id, { next: v }); closeDlg(); render(); } },
+    h('div.ask', {}, cover(id, 'th big'), h('div', {}, h('h2', {}, 'Done. What comes next?'), h('p.sub', {}, rich(R[id].title)))),
+    h('label.field', {}, h('span.vh', {}, 'Next step'), i),
+    h('div.acts', {}, h('button.btn.main', {}, 'Save next step'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Decide later'))));
+  i.focus();
+}
+function drawBar() {
+  const id = current(), bar = $('#bar'), root = document.documentElement.style, page = location.hash.startsWith('#i/') && alive(location.hash.slice(3)) ? location.hash.slice(3) : id;
+  const glow = page ? inks(page) : INKS[7];
+  root.setProperty('--g1', glow[3]); root.setProperty('--g2', ['#f1b52f', '#e8e2d6', '#c8b7ff'].includes(glow[0]) ? glow[3] : glow[0]); // pale covers would wash out the text root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
+  const i = id && R[id];
+  bar.hidden = location.hash.startsWith('#i/');   // a project page has its own Done button
+  bar.replaceChildren(
+    h('div.what', {}, id ? [emblem(id), h('div', {}, h('p.t1', {}, rich(i.next)), h('a.t2', { href: '#i/' + id }, rich(i.title)))]
+      : h('div', {}, h('p.t1', {}, 'No next step to show'), h('p.t2', {}, 'Write one on a project and it appears here'))),
+    id ? h('div.ctl', {}, h('button.btn', { 'data-key': 'skip', onclick: skip }, 'Something else'), h('button.btn.main', { 'data-key': 'done', onclick: () => finish(id) }, icon('tick', 17), 'Done')) : '');
+}
+
+// ---------- pieces used on several pages ----------
+const dueTag = i => h('span', { class: daysTo(i.due) <= 3 ? 'soon' : '' }, dueText(i.due));
+const showDue = i => i.due && !['done', 'read'].includes(i.status);
+const about = i => i.wait ? 'Waiting on ' + i.wait : i.next || i.authors || i.stands || 'No next step yet';
+function row(i, sub, side) {
+  sub ??= about(i);
+  side ??= showDue(i) ? dueTag(i) : ago(i.touched || i.m);
+  return h('li.row', { class: (Array.isArray(side) ? 'act' : '') + (current() === i.id ? ' cur' : '') }, h('span.pict', {}, emblem(i.id)), h('div.t', {}, h('a', { href: '#i/' + i.id }, rich(i.title)), sub ? h('p', {}, rich(sub)) : null), side ? h('div.side', {}, side) : null);
+}
+function tile(i) {
+  return h('article.tile', {}, h('div.pict', {}, cover(i.id)), h('a', { href: '#i/' + i.id }, rich(i.title)), h('p', {}, showDue(i) ? [dueTag(i), i.next ? ' • ' : ''] : null, showDue(i) && !i.next ? null : rich(about(i))));
+}
+const scrolls = {};
+function shelf(title, list, extra, href) {
+  const strip = h('div.strip', { onscroll: () => { scrolls[title] = strip.scrollLeft; } }, extra, list.map(tile)), move = d => strip.scrollBy({ left: d * strip.clientWidth * .85, behavior: 'smooth' });
+  requestAnimationFrame(() => { strip.scrollLeft = scrolls[title] || 0; arrows.hidden = strip.scrollWidth <= strip.clientWidth + 4; });
+  const arrows = h('div.arrows', {}, h('button.round', { 'aria-label': 'Scroll back: ' + title, onclick: () => move(-1) }, icon('back', 18)), h('button.round', { 'aria-label': 'Scroll on: ' + title, onclick: () => move(1) }, icon('fwd', 18)));
+  return h('section.shelf', {}, h('div.bh', {}, h('h2', {}, href ? h('a', { href }, title) : title), arrows), strip);
+}
+const block = (title, sub, ...kids) => h('section.shelf', {}, h('div.bh', {}, h('h2', {}, title), sub ? h('span', {}, sub) : null), kids);
+
+// ---------- home ----------
+function nowView() {
+  const { list, fits } = candidates(), open = i => !['done', 'paused', 'read'].includes(i.status);
+  const inbox = all('entry', e => e.group === 'inbox').sort(byOrder).sort((a, b) => !!a.done - !!b.done);
+  const due = all('item', i => i.due && alive(i.sec) && open(i) && daysTo(i.due) <= 30).sort((a, b) => a.due < b.due ? -1 : 1);
+  const waiting = list.filter(i => i.wait), stale = list.filter(i => !i.wait && Date.now() - (i.touched || 0) > 21 * DAY).sort((a, b) => a.touched - b.touched);
+  const chips = h('div.chips', { role: 'group', 'aria-label': 'How long do you have?' }, h('span', {}, 'I have'), TIMES.map(([v, name]) => h('button.chip', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; skipped = []; LS.set('time', v); render('t' + v); } }, name)));
+  const quiet = l => h('ul.rows', {}, l.map(i => row(i, 'Last touched ' + ago(i.touched), [
+    h('button.btn', { 'aria-label': 'Continue ' + i.title, onclick: () => { set(i.id, {}); render(); } }, 'Continue'),
+    h('button.btn', { 'aria-label': 'Set aside ' + i.title, onclick: () => { set(i.id, { status: 'paused' }, false); render(); toast('Set aside', 'Undo', () => { set(i.id, { status: 'active' }, false); render(); }); } }, 'Set aside')])));
+  return [h('h1.vh', {}, 'Home'), chips,
+    block('Quick picks', null, fits.length ? h('ul.rows.many', {}, fits.slice(0, 9).map(i => row(i)))
+      : h('p.empty-note', {}, !list.length ? 'Add a project below and write its next step. It will show up here.' : list.some(i => i.next && !i.wait) ? 'Nothing fits that time. Pick a longer stretch, or break a next step into something smaller.' : 'None of your projects has a next step yet. Open one and write down the first small thing to do.')),
+    ...sections().map(s => { const l = items(s.id).filter(open).sort((a, b) => (b.touched || 0) - (a.touched || 0)); return l.length || s.kind === 'project' ? shelf(s.name, l, l.length ? null : h('a.tile.first', { href: '#s/' + s.id }, h('div.pict', {}, icon('plus', 30)), h('span', {}, 'Add a project')), '#s/' + s.id) : null; }),
+    h('div.pair', {}, block('Quick to-dos', null, h('div.panel', {}, inbox.map(e => entryRow(e, 'check')), addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); }))),
+      due.length ? block('Coming up', null, h('ul.rows', {}, due.map(i => row(i, i.authors || i.next || '')))) : null,
+      waiting.length ? block('Waiting on others', null, h('ul.rows', {}, waiting.map(i => row(i, i.wait, '')))) : null),
+    stale.length ? block('Gone quiet', 'Untouched for over three weeks', quiet(stale.slice(0, 4)), stale.length > 4 ? h('details', {}, h('summary', {}, `${stale.length - 4} more`), quiet(stale.slice(4))) : null) : null];
+}
+
+// ---------- sections ----------
+const LISTS = {
+  project: { one: 'project', shown: [['active', '']], hidden: [['paused', 'Set aside'], ['done', 'Finished']], empty: 'No projects here yet. Type a name to add one. It starts with places for to-dos, calculations and results.' },
+  paper:   { one: 'paper', shown: [['reading', 'Reading now'], ['toread', 'To read']], hidden: [['read', 'Read']], empty: 'No papers here yet. Type a title above, with an arXiv number or link if you have one, and it will be linked for you.' },
+  prep:    { one: 'entry', shown: [['active', '']], hidden: [['paused', 'Set aside'], ['done', 'Finished']], empty: 'Type a name to add one, then give it a date and a list of things to prepare.' } };
+const STATUS = { project: [['active', 'Active'], ['paused', 'Set aside'], ['done', 'Finished']], paper: [['toread', 'To read'], ['reading', 'Reading'], ['read', 'Read']] };
+STATUS.prep = STATUS.project;
+function statusSelect(id) {
+  const s = h('select', { 'aria-label': 'Status of ' + R[id].title, 'data-key': 'st' + id, onchange: () => { set(id, { status: s.value }); render('st' + id); } },
+    STATUS[R[R[id].sec].kind].map(([v, n]) => h('option', { value: v, selected: R[id].status === v }, n)));
+  s.value = R[id].status; return s;
+}
+function sectionView(id) {
+  if (!alive(id)) return missing();
+  const s = R[id], L = LISTS[s.kind], list = items(id).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : (a.due || '9') > (b.due || '9') ? 1 : (b.touched || 0) - (a.touched || 0));
+  const rows = l => h('ul.rows', {}, l.map(i => s.kind === 'paper' ? row(i, undefined, [statusSelect(i.id)]) : row(i)));
+  const adder = h('div.panel.adder', {}, addLine('new', `Add ${L.one === 'entry' ? 'to ' + s.name : 'a ' + L.one}`, v => { const n = newItem(id, v); s.kind === 'paper' ? render('new') : go('#i/' + n); }));
+  const live = list.filter(i => i.status === 'active');
+  return [h('div.head', {}, h('h1', {}, s.name), h('button.btn', { onclick: () => sectionDialog(id) }, 'Edit section')), adder,
+    !list.length ? h('p.empty-note', {}, L.empty) : null,
+    s.kind === 'paper' ? L.shown.map(([st, name]) => { const l = list.filter(i => i.status === st); return l.length ? block(name, null, rows(l)) : null; }) : h('div.tiles', {}, live.map(tile)),
+    L.hidden.map(([st, name]) => { const l = list.filter(i => i.status === st); return l.length ? h('details', {}, h('summary', {}, `${name} (${l.length})`), rows(l)) : null; })];
+}
+const missing = () => [h('h1', {}, 'This is no longer here'), h('p.empty-note', {}, 'It was deleted, perhaps on another device.'), h('a.btn', { href: '#now' }, 'Go to Home')];
+
+// ---------- one item ----------
+function entryRow(e, kind) {
+  const done = h('input', { type: 'checkbox', checked: !!e.done, 'data-key': 'c' + e.id, 'aria-label': 'Done: ' + e.text, onchange: () => { set(e.id, { done: done.checked }); render('c' + e.id); } });
+  return h('div.ent', { class: kind === 'note' ? 'note' : e.done ? 'done' : '' }, kind === 'check' ? done : null,
+    editable(e.id, 'text', { label: 'text', multi: true, empty: 'Empty', required: 'Empty' }),
+    kind === 'note' ? h('span.when', {}, dateText(e.order)) : null,
+    h('button.x', { 'aria-label': 'Delete: ' + e.text, onclick: () => remove(e.id, 'Entry') }, icon('close', 16)));
+}
+function itemView(id) {
+  if (!alive(id) || !alive(R[id].sec)) return missing();
+  const i = R[id], sec = R[i.sec], paper = sec.kind === 'paper', link = safeLink(i.link);
+  const fact = (k, el) => h('div', {}, h('span.k', {}, k), el);
+  const due = h('input', { type: 'date', value: i.due || '', 'aria-label': 'Date', onchange: () => set(id, { due: due.value }) });
+  const log = all('log', l => l.item === id).sort((a, b) => b.order - a.order);
+  const group = g => { const l = entries(g.id), check = g.kind === 'check'; return h('section.grp', {},
+    h('div.gh', {}, h('h2', {}, editable(g.id, 'name', { label: 'group name', required: 'Untitled', empty: 'Untitled', plain: true })), check && l.length ? h('span.n', {}, `${l.filter(e => e.done).length} of ${l.length}`) : null,
+      h('button.x', { 'aria-label': 'Delete group ' + g.name, onclick: () => remove(g.id, 'Group') }, icon('close', 16))),
+    h('div.panel', {}, l.sort((a, b) => check ? !!a.done - !!b.done : 0).map(e => entryRow(e, g.kind)),
+      addLine('g' + g.id, check ? 'Add one' : 'Add a note, $maths$ works', v => { add({ t: 'entry', group: g.id, text: v }); render('g' + g.id); }))); };
+  return [h('header.album', {}, h('div.pict', {}, cover(id), h('button.round.swap', { 'aria-label': 'Change cover', title: 'Change cover', onclick: () => { set(id, { cover: coverNo(id) + 1 }, false); render(); } }, icon('art', 17))),
+      h('div.meta', {}, h('a.in', { href: '#s/' + i.sec }, sec.name), h('h1', {}, editable(id, 'title', { label: 'title', required: 'Untitled', empty: 'Untitled' })),
+        h('div.stands', {}, editable(id, 'stands', { label: paper ? 'reason' : 'where it stands', multi: true, empty: paper ? 'Why do you want to read this?' : 'Where does it stand? One line for future you' })),
+        h('div.acts', {}, link ? h('a.btn', { href: link, target: '_blank', rel: 'noopener noreferrer', class: paper ? 'main' : '' }, paper ? 'Open paper' : 'Open link') : null,
+          h('button.btn', { onclick: () => groupDialog(id) }, 'Add a list'), h('button.btn', { onclick: () => remove(id, 'Entry', '#s/' + i.sec) }, 'Delete')))),
+    paper ? null : h('section.nextup', {}, h('div', {}, h('span.k', {}, 'Next step'), h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?' }))), i.next ? h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done') : null,
+      h('div.chips', { role: 'group', 'aria-label': 'How long will it take?' }, h('span', {}, 'Takes'), TIMES.map(([v, name]) => h('button.chip', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name)))),
+    h('div.facts', {}, fact('Status', statusSelect(id)), fact(paper ? 'Read by' : sec.kind === 'prep' ? 'Happens on' : 'Due', due),
+      paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
+      fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link' }))),
+    h('div.lists', {}, groups(id).map(group)),
+    log.length ? h('details', {}, h('summary', {}, `Finished steps (${log.length})`), h('ul.log', {}, log.map(l => h('li', {}, h('time', {}, dateText(l.order)), h('span', {}, rich(l.text)))))) : null];
+}
+
+// ---------- command bar: search everything, or add something ----------
+function palette() {
+  let sel = 0, opts = [];
+  const ul = h('ul', { role: 'listbox', id: 'cmdlist', 'aria-label': 'Results' });
+  const i = h('input', { type: 'text', placeholder: 'Search, or type something to add', 'aria-label': 'Search or add', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'cmdlist', autocomplete: 'off', 'data-key': 'q',
+    oninput: () => { sel = 0; run(); },
+    onkeydown: e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length; mark(); }
+      else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); opts[sel]?.run(); } } });
+  const mark = () => [...ul.children].forEach((li, k) => { li.setAttribute('aria-selected', String(k === sel)); if (k === sel) { li.scrollIntoView({ block: 'nearest' }); i.setAttribute('aria-activedescendant', li.id); } });
+  function run() {
+    const q = i.value.trim(), ql = q.toLowerCase(), hits = new Map(), hit = (r, f) => String(r[f] || '').toLowerCase().includes(ql);
+    const its = all('item', x => alive(x.sec)).sort((a, b) => (b.touched || 0) - (a.touched || 0));
+    if (!q) its.slice(0, 6).forEach(x => hits.set(x.id, x.next || x.stands));
+    else {
+      its.forEach(x => { if (hit(x, 'title')) hits.set(x.id, x.next || x.stands); });
+      its.forEach(x => { const f = ['authors', 'stands', 'next', 'wait'].find(f => hit(x, f)); if (f && !hits.has(x.id)) hits.set(x.id, x[f]); });
+      all('entry', e => hit(e, 'text')).forEach(e => { const it = R[e.group]?.item; if (it && alive(e.group) && alive(it) && alive(R[it].sec) && !hits.has(it)) hits.set(it, e.text); });
+    }
+    opts = [...hits].slice(0, 12).map(([id, sub]) => ({ mark: emblem(id), text: rich(R[id].title), sub, run: () => { closeDlg(); go('#i/' + id); } }));
+    const plus = (text, sub, run) => ({ mark: h('span.plus', {}, icon('plus')), text, sub, run });
+    if (q) opts.push(plus(`Add to-do “${q}”`, 'Quick to-dos', () => { add({ t: 'entry', group: 'inbox', text: q }); closeDlg(); render(); toast('Added to quick to-dos'); }),
+      ...sections().map(s => plus(`Add “${q}”`, s.name, () => { const n = newItem(s.id, q); closeDlg(); go('#i/' + n); })));
+    sel = Math.min(sel, Math.max(0, opts.length - 1));
+    ul.replaceChildren(...(opts.length ? opts.map((o, k) => h('li', { role: 'option', id: 'opt' + k, onclick: o.run, onpointermove: () => { if (sel !== k) { sel = k; mark(); } } }, o.mark, h('div', {}, o.text, o.sub ? h('p', {}, rich(o.sub)) : null))) : [h('p.empty-note', { style: 'padding:1rem' }, 'Start typing to add your first project, paper or to-do.')]));
+    mark();
+  }
+  run(); dialog(i, ul); $('#dlg').classList.add('cmd'); i.focus();
+}
+
+// ---------- dialogs ----------
+function dialog(...kids) { const d = $('#dlg'); d.classList.remove('cmd'); d.replaceChildren(...kids.flat().filter(Boolean)); if (!d.open) d.showModal(); }
+const closeDlg = () => $('#dlg').close();
+$('#dlg').addEventListener('click', e => { if (e.target === e.currentTarget && e.currentTarget.classList.contains('cmd')) closeDlg(); });
+const radio = (name, value, checked, label, small) => h('label.pick', {}, h('input', { type: 'radio', name, value, checked }), h('span', {}, label, small ? h('small', {}, small) : null));
+function sectionDialog(id) {
+  const s = id ? R[id] : {}, name = h('input', { type: 'text', value: s.name || '', placeholder: 'Journal club', required: true, maxlength: 60 });
+  const used = sections().map(x => x.chalk), chalks = ['yellow', 'blue', 'pink', 'mint', 'orange', 'lilac'], pick = s.chalk || chalks.find(c => !used.includes(c)) || 'pink';
+  const move = d => { const l = sections(), a = l.findIndex(x => x.id === id), b = a + d; if (!l[b]) return; [l[a], l[b]] = [l[b], l[a]]; l.forEach((x, k) => { if (R[x.id].order !== k + 1) set(x.id, { order: k + 1 }); }); drawNav(); };
+  dialog(h('form', { onsubmit: e => { e.preventDefault(); const f = new FormData(e.target), v = { name: name.value.trim() || 'Untitled', chalk: pick };
+      closeDlg(); if (id) { set(id, v); render(); } else go('#s/' + add({ t: 'section', kind: f.get('kind'), ...v })); } },
+    h('h2', {}, id ? 'Edit section' : 'New section'),
+    h('label.field', {}, h('span', {}, 'Name'), name),
+    id ? null : h('fieldset.field', {}, h('legend', {}, 'What goes in it?'),
+      radio('kind', 'prep', true, 'Things to prepare for', 'Journal club, presentations, teaching. Each has a date and a checklist.'),
+      radio('kind', 'project', false, 'Projects', 'Long-running work with to-dos, calculations and results.'),
+      radio('kind', 'paper', false, 'Reading', 'Papers or books, marked to read, reading or read.')),
+    id ? h('div.acts', {}, h('button.btn', { type: 'button', onclick: () => move(-1) }, 'Move up'), h('button.btn', { type: 'button', onclick: () => move(1) }, 'Move down'),
+      h('button.btn.danger', { type: 'button', onclick: () => { closeDlg(); remove(id, s.name, '#now'); } }, 'Delete section')) : null,
+    h('div.acts', {}, h('button.btn.main', {}, id ? 'Save' : 'Create section'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cancel'))));
+  name.focus();
+}
+function groupDialog(item) {
+  const name = h('input', { type: 'text', placeholder: 'Questions for my advisor', required: true, maxlength: 60 });
+  dialog(h('form', { onsubmit: e => { e.preventDefault(); const kind = new FormData(e.target).get('kind'); add({ t: 'group', item, name: name.value.trim() || 'Untitled', kind }); closeDlg(); render(); } },
+    h('h2', {}, 'Add a group'), h('label.field', {}, h('span', {}, 'Name'), name),
+    h('fieldset.field', {}, h('legend', {}, 'What is it?'), radio('kind', 'check', true, 'A checklist', 'Things you tick off.'), radio('kind', 'note', false, 'Notes', 'Dated notes, formulas and results.')),
+    h('div.acts', {}, h('button.btn.main', {}, 'Add group'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cancel'))));
+  name.focus();
+}
+function syncDialog() {
+  const err = h('p.err', { role: 'alert' }, sync.state === 'error' ? sync.msg : '');
+  const ext = (href, t) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, t);
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => {
+    try { const d = JSON.parse(await file.files[0].text()), r = check(d.records); const n = Object.keys(r).length; R = merge({}, R, r); save(); closeDlg(); render(); toast(`Imported ${n} records`); }
+    catch { err.textContent = 'That file is not a Slate backup. Choose a .json file downloaded from here.'; } } });
+  const backup = h('div.acts', {}, h('button.btn', { type: 'button', onclick: download }, 'Download a backup'), h('button.btn', { type: 'button', onclick: () => file.click() }, 'Import a file'), file, h('button.btn', { type: 'button', onclick: closeDlg }, 'Close'));
+  if (cfg) return dialog(h('h2', {}, 'Sync'), h('p', {}, 'This device saves to data.json in ', ext('https://github.com/' + cfg.repo, cfg.repo), '.'), err,
+    h('div.acts', {}, h('button.btn.main', { onclick: () => { closeDlg(); syncNow(); } }, 'Sync now'),
+      h('button.btn', { onclick: () => { cfg = null; base = {}; LS.del('cfg'); LS.del('base'); sync = { state: 'local', msg: '' }; drawSync(); syncDialog(); } }, 'Disconnect this device')), backup);
+  const repo = h('input', { type: 'text', placeholder: 'your-username/slate-data', autocapitalize: 'none', spellcheck: 'false', autocomplete: 'off', required: true });
+  const token = h('input', { type: 'password', placeholder: 'github_pat_…', autocomplete: 'off', required: true });
+  const btn = h('button.btn.main', {}, 'Connect');
+  dialog(h('form', { onsubmit: async e => { e.preventDefault(); btn.disabled = true; btn.textContent = 'Connecting…'; err.textContent = '';
+      try { await connect(repo.value, token.value.trim()); closeDlg(); toast('Connected. Your data now syncs.'); } catch (x) { err.textContent = x.message; }
+      btn.disabled = false; btn.textContent = 'Connect'; } },
+    h('h2', {}, 'Sync your devices'), h('p.sub', {}, 'Your data is kept in a private GitHub repo that only you can open.'),
+    h('ol', {}, h('li', {}, ext('https://github.com/new', 'Create a repo'), ' called slate-data. Choose Private and tick “Add a README”.'),
+      h('li', {}, ext('https://github.com/settings/personal-access-tokens/new', 'Create an access token'), '. Under repository access, choose only slate-data. Under permissions, set Contents to “Read and write”.'),
+      h('li', {}, 'Paste both here. Do the same on each device.')),
+    h('label.field', {}, h('span', {}, 'Private repo'), repo), h('label.field', {}, h('span', {}, 'Access token'), token), err, h('div.acts', {}, btn)), backup);
+}
+function download() {
+  const a = h('a', { href: URL.createObjectURL(new Blob([pack(R)], { type: 'application/json' })), download: 'slate-backup-' + new Date().toISOString().slice(0, 10) + '.json' });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- sync ----------
+const stable = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v);
+const pack = r => JSON.stringify({ app: 'slate', version: 1, records: JSON.parse(stable(r)) }, null, 1);
+function check(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) throw Error('bad data');
+  for (const x of Object.values(r)) if (!x || !['section', 'item', 'group', 'entry', 'log'].includes(x.t)) throw Error('bad data');
+  return r;
+}
+/* Three-way merge, field by field. A field changed on only one side keeps that change.
+   If both sides changed the same field, the newer edit wins. */
+function merge(b, l, r) {
+  const out = {};
+  for (const id of new Set([...Object.keys(l), ...Object.keys(r)])) {
+    if (!l[id] || !r[id]) { out[id] = { ...(l[id] || r[id]) }; continue; }
+    const B = b[id] || {}, L = l[id], Q = r[id], o = out[id] = {};
+    for (const f of new Set([...Object.keys(L), ...Object.keys(Q)])) {
+      const same = (x, y) => (x ?? null) === (y ?? null);
+      const v = same(L[f], B[f]) ? Q[f] : same(Q[f], B[f]) ? L[f] : (L.m || 0) > (Q.m || 0) ? L[f] : Q[f];
+      if (v !== undefined) o[f] = v;
+    }
+    o.m = Math.max(L.m || 0, Q.m || 0);
+  }
+  return out;
+}
+async function gh(path, opt = {}, c = cfg) {
+  let res;
+  try { res = await fetch('https://api.github.com' + path, { ...opt, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + c.token } }); }
+  catch { throw Object.assign(Error('Could not reach GitHub. Check your connection.'), { offline: true }); }
+  if (res.status === 401) throw Error('GitHub did not accept the access token. It may have expired. Disconnect, then connect with a new one.');
+  if (res.status === 403 || res.status === 429) throw Error(res.headers.get('x-ratelimit-remaining') === '0' ? 'GitHub’s hourly limit is used up. Syncing will resume within the hour.' : 'The access token may not write to this repo. Set its Contents permission to “Read and write”.');
+  return res;
+}
+const from64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const to64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 8192) o += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(o); };
+async function connect(repo, token) {
+  repo = repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/(\.git)?\/*$/, '');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw Error('Write the repo as your-username/slate-data.');
+  const c = { repo, token }, res = await gh('/repos/' + repo, {}, c);
+  if (!res.ok) throw Error('Could not find that repo. Check the spelling, and that the token has access to it.');
+  if ((await res.json()).private !== true) throw Error('That repo is public, so anyone could read your data. Make it private in its GitHub settings, then connect.');
+  cfg = c; base = {};
+  await syncNow();
+  if (sync.state === 'error' || sync.state === 'offline') { const m = sync.msg; cfg = null; sync = { state: 'local', msg: '' }; drawSync(); throw Error(m); }
+  LS.set('cfg', cfg);
+}
+let timer, busy = false, again = false;
+function schedule(ms = 4000) { clearTimeout(timer); timer = setTimeout(syncNow, ms); }
+async function syncNow() {
+  if (!cfg) return;
+  if (busy) { again = true; return; }
+  busy = true; clearTimeout(timer); sync.state = 'busy'; drawSync();
+  try {
+    const url = `/repos/${cfg.repo}/contents/data.json`;
+    for (let n = 0; ; n++) {
+      const got = await gh(url); let remote = {}, sha;
+      if (got.ok) {
+        const f = await got.json(); sha = f.sha;
+        const raw = f.content || (f.size ? (await (await gh(`/repos/${cfg.repo}/git/blobs/${sha}`)).json()).content : '');
+        try { remote = check(JSON.parse(from64(raw)).records); } catch { throw Error('data.json in your repo cannot be read, so nothing was overwritten. Restore an earlier version from its history on GitHub.'); }
+      } else if (got.status !== 404) throw Error(`GitHub answered with error ${got.status}. It will be tried again.`);
+      const before = stable(R); R = merge(base, R, remote); const now = stable(R); LS.set('data', R);
+      if (before !== now) softRender();
+      if (now !== stable(remote)) {
+        const put = await gh(url, { method: 'PUT', body: JSON.stringify({ message: 'Update from Slate', content: to64(pack(JSON.parse(now))), sha }) });
+        if ((put.status === 409 || put.status === 422) && n < 4) { await new Promise(r => setTimeout(r, 400 * (n + 1))); continue; }
+        if (put.status === 404) throw Error('The access token may not write to this repo. Set its Contents permission to “Read and write”.');
+        if (!put.ok) throw Error(`GitHub answered with error ${put.status}. It will be tried again.`);
+      }
+      base = JSON.parse(now); LS.set('base', base); break;
+    }
+    sync = { state: 'ok', msg: '', at: Date.now() }; LS.set('at', sync.at);
+  } catch (e) { sync = { ...sync, state: e.offline ? 'offline' : 'error', msg: e.message }; }
+  busy = false; 
+  if (cfg && (again || (sync.state === 'ok' && stable(R) !== stable(base)))) { again = false; schedule(1500); }
+  drawSync();
+}
+const idle = () => { if (cfg && !busy && !document.hidden) syncNow(); };
+setInterval(idle, 60000);
+addEventListener('online', idle);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (sync.state === 'wait') syncNow(); } else idle(); });
+addEventListener('storage', e => { // another tab in this browser changed something
+  if (e.key === 'slate.data') { R = LS.get('data') || R; softRender(); }
+  if (e.key === 'slate.base') base = LS.get('base') || {};
+  if (e.key === 'slate.cfg') { cfg = LS.get('cfg'); sync.state = cfg ? 'wait' : 'local'; drawSync(); }
+});
+
+// ---------- drawing ----------
+let pending = false;
+const typing = () => { const a = document.activeElement; return $('#main').contains(a) && /TEXTAREA|INPUT|SELECT/.test(a.tagName) && a.type !== 'checkbox'; };
+function softRender() { if (typing()) pending = true; else render(); }
+document.addEventListener('focusout', () => setTimeout(() => { if (pending && !typing()) render(); }, 250));
+function render(focus) {
+  pending = false;
+  const [v, id] = (location.hash || '#now').slice(1).split('/');
+  const open = [...document.querySelectorAll('main details')].map(d => d.open);
+  $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : nowView()).flat(Infinity).filter(Boolean));
+  if (v + id === render.last) document.querySelectorAll('main details').forEach((d, k) => { d.open = !!open[k]; });
+  render.last = v + id;
+  drawNav(); drawBar();
+  document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : 'Home') + ' | Slate';
+  if (typeof focus === 'string') document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+}
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); });
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('#dlg').open) palette(); return; }
+  if (e.key === '/' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) && !$('#dlg').open) { e.preventDefault(); palette(); } });
+applyTheme();
+render();
+idle();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
