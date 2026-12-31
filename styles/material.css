@@ -35,3 +35,5 @@
 :root[data-style=material][data-theme=light]{--s0:color-mix(in oklab,var(--g1) 5%,#fff);--s1:color-mix(in oklab,var(--g1) 11%,#fff);--s2:color-mix(in oklab,var(--g1) 17%,#fff);--s3:color-mix(in oklab,var(--g1) 28%,#fff);--hero:color-mix(in oklab,var(--g1) 38%,#fff);--on:color-mix(in oklab,var(--g1) 62%,#000);--on-ink:#fff;
   .panel,.facts,.nextup{background:var(--s1);box-shadow:none}.hero{background:var(--hero);box-shadow:none}.seg button[aria-pressed=true]{background:var(--s3);box-shadow:none}
   .cover,.hero .cover{background:color-mix(in oklab,var(--light) 55%,#fff)}}
+
+:root[data-style=material]{.daypick button{border-radius:99px}}

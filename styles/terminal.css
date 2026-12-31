@@ -34,3 +34,5 @@
   @media (max-width:52rem){.hero{grid-template-columns:4.5rem minmax(0,1fr)}.hero .acts .btn{padding:0}.home .seg button{padding:0}}
 }
 @keyframes blink{50%{opacity:0}}
+
+:root[data-style=terminal]{.daypick button,.ent.drag::after,.ent.drag::before{border-radius:0}.daypick button{background:none;box-shadow:inset 0 0 0 1px var(--line);font-weight:400}.daypick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}}

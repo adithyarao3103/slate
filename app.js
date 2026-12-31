@@ -260,16 +260,23 @@ function ago(ts) {
 const safeLink = u => /^https?:\/\//i.test(u || '') ? u : null;
 
 // Text with $maths$, $$display maths$$ and links
-function rich(text) {
-  return String(text).split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|https?:\/\/[^\s)]+)/).map(p => {
+// text with $maths$, web addresses, [names](https://for-links) and arXiv:numbers. flat: no links, for text that is itself inside a link or a button
+const MARKS = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)]*[^\s).,;:!?'"]|\barxiv:\s?(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?)/i;
+const shortUrl = u => { u = u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''); return u.length > 44 ? u.slice(0, 42) + '…' : u; };
+function rich(text, flat) {
+  return String(text).split(MARKS).map(p => {
     if (/^\$[\s\S]+\$$/.test(p) && window.katex) {
       const big = p.startsWith('$$'), s = h('span');
       try { katex.render(p.slice(big ? 2 : 1, big ? -2 : -1), s, { displayMode: big, throwOnError: false, trust: false }); return s; } catch { return p; }
     }
-    if (/^https?:/.test(p)) return h('a', { href: p, target: '_blank', rel: 'noopener noreferrer' }, p.replace(/^https?:\/\/(www\.)?/, ''));
-    return p;
+    const named = p.match(/^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)$/i), ax = p.match(/^arxiv:\s?(\S+)$/i);
+    const url = named ? named[2] : ax ? 'https://arxiv.org/abs/' + ax[1] : /^https?:\/\/\S+$/i.test(p) ? p : null;
+    if (!url) return p;
+    const name = named ? named[1] : ax ? p : shortUrl(p);
+    return flat ? name : h('a.out', { href: url, title: url, target: '_blank', rel: 'noopener noreferrer' }, name);
   });
 }
+const plain = text => String(text).replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gi, '$1');
 
 // Text that turns into an input when clicked. Saves as you type.
 function editable(id, field, o = {}) {
@@ -289,6 +296,10 @@ function editable(id, field, o = {}) {
         const v = ta.value.trim();
         if (!v && o.required) set(id, { [field]: before || o.required }); else if (v !== (R[id]?.[field] || '')) set(id, { [field]: v });
         show(); o.after?.(v);
+      },
+      onpaste: e => {   // pasting an address over selected words turns those words into the link
+        const u = e.clipboardData?.getData('text/plain').trim(), s = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+        if (!o.plain && s.trim() && !/[[\]\n]|https?:/.test(s) && /^https?:\/\/[^\s)]+$/i.test(u || '')) { e.preventDefault(); ta.setRangeText(`[${s}](${u})`, ta.selectionStart, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); }
       },
       onkeydown: e => {
         if (e.isComposing) return;
@@ -433,7 +444,19 @@ const topbar = () => h('div.topbar', {}, h('button.round', { 'aria-label': 'Back
 const TIMES = [[30, '30 minutes'], [120, '2 hours'], [480, 'Full day']], ANY = 1e6;
 let have = LS.get('time') || 120;
 const queue = id => entries('next:' + id);
-const workable = i => i.status === 'active' && alive(i.sec) && R[i.sec].kind !== 'paper';
+/* A project can be kept for certain days of the week: item.days holds their numbers, such as "135" for Monday, Wednesday
+   and Friday. With no days set it shows every day. Home leaves the others out, except for anything with a deadline close by. */
+const WEEK0 = (() => { try { const l = new Intl.Locale(navigator.language), w = l.getWeekInfo?.() || l.weekInfo; return w ? w.firstDay % 7 : 1; } catch { return 1; } })();
+const WEEK = [0, 1, 2, 3, 4, 5, 6].map(k => (WEEK0 + k) % 7), dayName = (d, weekday = 'long') => new Date(2023, 0, 1 + d).toLocaleDateString(undefined, { weekday });
+const daysOf = i => WEEK.filter(d => String(i.days || '').includes(d));
+const daysText = i => { const l = daysOf(i), s = [...l].sort().join(''); return !l.length ? 'Every day' : s === '12345' ? 'Weekdays' : s === '06' ? 'Weekends' : l.map(d => dayName(d, l.length > 2 ? 'short' : 'long')).join(l.length > 2 ? ', ' : ' and '); };
+const pulledIn = () => { const p = LS.get('pulled'); return p?.on === iso(new Date()) ? p.ids : []; };   // projects you chose to see today anyway, on this device
+const forToday = i => { const l = daysOf(i); return !l.length || l.includes(new Date().getDay()) || pulledIn().includes(i.id); };
+const workable = i => i.status === 'active' && alive(i.sec) && R[i.sec].kind !== 'paper' && forToday(i);
+function dayPicker(id) {
+  return h('div.dayrow', {}, h('div.daypick', { role: 'group', 'aria-label': 'Days to show this on Home' }, WEEK.map(d => { const on = daysOf(R[id]).includes(d); return h('button', { 'data-key': 'day' + d, 'aria-pressed': String(on), 'aria-label': dayName(d), title: dayName(d),
+    onclick: () => { const l = daysOf(R[id]), n = (on ? l.filter(x => x !== d) : [...l, d]).sort().join(''); set(id, { days: n.length === 7 ? '' : n }, false); render('day' + d); } }, dayName(d, 'short').slice(0, 2)); })), h('span', {}, daysText(R[id])));
+}
 function candidates() {
   const list = all('item', workable), urgent = i => i.due && daysTo(i.due) <= 7 ? 0 : 1;
   // what is due soon comes first, then the longest step that fits, then the project left alone the longest
@@ -592,7 +615,7 @@ function repeatRow(e) {
   const n = daysTo(e.due), tick = h('input', { type: 'checkbox', 'data-key': 'rep' + e.id, 'aria-label': 'Done for now: ' + e.text, onchange: () => tickRepeat(e) });
   const more = h('button.x.always', { 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [['Edit', () => repeatDialog(e.id)],
     ['Add to Google Calendar', () => { const w = window.open(googleLink(e), '_blank', 'noopener'); }], ['Download for another calendar', () => saveCalendar(e)], ['Delete', () => remove(e.id, 'Reminder')]]) }, icon('dots', 18));
-  return h('div.ent.rep', { class: n <= 0 ? 'now' : '' }, tick, h('button.reptext', { 'aria-label': 'Edit reminder: ' + e.text, onclick: () => repeatDialog(e.id) }, h('span', {}, rich(e.text)), h('small', {}, often(e))),
+  return h('div.ent.rep', { class: n <= 0 ? 'now' : '' }, tick, h('button.reptext', { 'aria-label': 'Edit reminder: ' + e.text, onclick: () => repeatDialog(e.id) }, h('span', {}, rich(e.text, true)), h('small', {}, often(e))),
     h('span.repdue', { class: n < 0 ? 'soon' : '' }, n < 0 ? 'Since ' + (n === -1 ? 'yesterday' : dateText(asDate(e.due))) : dueText(e.due)), more);
 }
 function repeatPanel() {
@@ -613,10 +636,10 @@ const about = i => i.wait ? 'Waiting on ' + i.wait : i.next || i.authors || i.st
 function row(i, sub, side) {
   sub ??= about(i);
   side ??= showDue(i) ? dueTag(i) : ago(i.touched || i.m);
-  return h('li.row', { class: Array.isArray(side) ? 'act' : '' }, h('span.pict', {}, emblem(i.id)), h('div.t', {}, h('a', { href: '#i/' + i.id }, rich(i.title)), sub ? h('p', {}, rich(sub)) : null), side ? h('div.side', {}, side) : null);
+  return h('li.row', { class: Array.isArray(side) ? 'act' : '' }, h('span.pict', {}, emblem(i.id)), h('div.t', {}, h('a', { href: '#i/' + i.id }, rich(i.title, true)), sub ? h('p', {}, rich(sub)) : null), side ? h('div.side', {}, side) : null);
 }
 function tile(i) {
-  return h('article.tile', {}, h('div.pict', {}, cover(i.id)), h('a', { href: '#i/' + i.id }, rich(i.title)), h('p', {}, showDue(i) ? dueTag(i) : i.wait ? 'Waiting on ' + i.wait : i.next ? rich(i.next) : i.authors || 'Last touched ' + ago(i.touched || i.m)));
+  return h('article.tile', {}, h('div.pict', {}, cover(i.id)), h('a', { href: '#i/' + i.id }, rich(i.title, true)), h('p', {}, showDue(i) ? dueTag(i) : i.wait ? 'Waiting on ' + i.wait : i.next ? rich(i.next) : i.authors || 'Last touched ' + ago(i.touched || i.m)));
 }
 const scrolls = {};
 function shelf(title, list, extra, href) {
@@ -638,15 +661,16 @@ function nowView() {
   const waiting = list.filter(i => i.wait), stale = list.filter(i => !i.wait && Date.now() - (i.touched || 0) > 21 * DAY).sort((a, b) => a.touched - b.touched);
   const time = h('div.seg', { role: 'group', 'aria-label': 'How long do you have?' }, [[30, '30 min'], [120, '2 hours'], [480, 'Full day'], [ANY, 'Any time']].map(([v, name]) => h('button', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; LS.set('time', v); render('t' + v); } }, name)));
   const ready = list.filter(i => i.next && !i.wait), none = list.filter(i => !i.next && !i.wait).sort((a, b) => (b.touched || 0) - (a.touched || 0));
-  const line = i => { const after = queue(i.id).length, tick = h('input', { type: 'checkbox', 'data-key': 'fin' + i.id, 'aria-label': 'Done: ' + i.next, onchange: () => finish(i.id) });
+  const line = i => { const after = queue(i.id).length, tick = h('input', { type: 'checkbox', 'data-key': 'fin' + i.id, 'aria-label': 'Done: ' + plain(i.next), onchange: () => finish(i.id) });
     return h('li.job', { style: `--light:${inks(i.id)[4]};--deep:${inks(i.id)[3]}` }, tick, h('a.jobpic', { href: '#i/' + i.id, tabindex: -1, 'aria-hidden': 'true' }, cover(i.id, 'th')),
-      h('div.jobtext', {}, h('a.what', { href: '#i/' + i.id }, rich(i.next)), h('p.from', {}, h('span', {}, rich(i.title)), after ? h('span.more-steps', {}, after === 1 ? '1 step after this' : after + ' steps after this') : null)),
+      h('div.jobtext', {}, h('div.what', {}, rich(i.next).filter(Boolean).map(p => p.nodeName === 'A' ? p : h('a', { href: '#i/' + i.id }, p))), h('p.from', {}, h('a', { href: '#i/' + i.id }, rich(i.title, true)), after ? h('span.more-steps', {}, after === 1 ? '1 step after this' : after + ' steps after this') : null)),
       h('div.jobside', {}, showDue(i) ? dueTag(i) : null, timeTag(i.id))); };
+  const away = all('item', i => i.status === 'active' && alive(i.sec) && R[i.sec].kind !== 'paper' && !forToday(i)).sort(byOrder);
   const longer = ready.length - fits.length;
   const hero = fits.length ? h('section.hero.jobs', {}, h('div.gh', {}, h('h2', {}, have === ANY ? 'Everything you can do' : 'What fits'), h('span.n', {}, fits.length === 1 ? '1 step' : fits.length + ' steps')), h('ul', {}, fits.map(line)),
       longer ? h('button.longer', { onclick: () => { have = ANY; LS.set('time', ANY); render('t' + ANY); } }, longer === 1 ? '1 more needs longer' : longer + ' more need longer') : null)
-    : h('section.hero.blank', {}, h('div.herotext', {}, h('p.next', {}, !list.length ? 'Start with a project' : ready.length ? 'Nothing fits that time' : 'Write down a next step'),
-        h('p.sub', {}, !list.length ? 'Add one, then write the first small thing to do. It will be waiting for you here.' : ready.length ? 'Pick a longer stretch, or break a next step into something smaller.' : 'Give a project its first small thing to do. It will be waiting for you here.'),
+    : h('section.hero.blank', {}, h('div.herotext', {}, h('p.next', {}, !list.length ? away.length ? 'Nothing planned for ' + dayName(new Date().getDay()) : 'Start with a project' : ready.length ? 'Nothing fits that time' : 'Write down a next step'),
+        h('p.sub', {}, !list.length ? away.length ? 'Your projects are kept for other days. You can still bring one in for today, below.' : 'Add one, then write the first small thing to do. It will be waiting for you here.' : ready.length ? 'Pick a longer stretch, or break a next step into something smaller.' : 'Give a project its first small thing to do. It will be waiting for you here.'),
         h('div.acts', {}, h('a.btn.main', { href: '#s/' + (sections().find(s => s.kind === 'project')?.id || '') }, 'Go to projects'))));
   const left = inbox.filter(e => !e.done).length + hot.length;
   const quiet = l => h('ul.rows', {}, l.map(i => row(i, 'Last touched ' + ago(i.touched), [
@@ -657,7 +681,9 @@ function nowView() {
       tooLong ? h('button.longer', { onclick: () => { have = ANY; LS.set('time', ANY); render('t' + ANY); } }, tooLong === 1 ? '1 more needs longer' : tooLong + ' more need longer') : null,
       addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); })), repeatPanel())),
     none.length ? h('details.none', { open: !ready.length }, h('summary', {}, none.length === 1 ? '1 project has no next step' : none.length + ' projects have no next step'), h('ul.rows', {}, none.map(i => row(i, i.stands || 'Last touched ' + ago(i.touched || i.m), [h('button.btn', { 'aria-label': 'Add a step to ' + i.title, onclick: () => askNext(i.id) }, 'Add a step')])))) : null,
-    ...sections().map(s => { const l = items(s.id).filter(open).sort((a, b) => (b.touched || 0) - (a.touched || 0)); return l.length || s.kind === 'project' ? shelf(s.name, l, l.length ? null : h('a.tile.first', { href: '#s/' + s.id }, h('div.pict', {}, icon('plus', 30)), h('span', {}, 'Add a project')), '#s/' + s.id) : null; }),
+    away.length ? h('details.none.away', { open: !list.length }, h('summary', {}, away.length === 1 ? '1 project is for other days' : away.length + ' projects are for other days'), h('ul.rows', {}, away.map(i => row(i, daysText(i), [showDue(i) ? dueTag(i) : null,
+      h('button.btn', { 'aria-label': 'Show ' + i.title + ' today', onclick: () => { LS.set('pulled', { on: iso(new Date()), ids: [...pulledIn(), i.id] }); render(); } }, 'Show today')])))) : null,
+    ...sections().map(s => { const all = items(s.id).filter(open), l = all.filter(i => s.kind === 'paper' || forToday(i)).sort((a, b) => (b.touched || 0) - (a.touched || 0)); return l.length || (s.kind === 'project' && !all.length) ? shelf(s.name, l, l.length ? null : h('a.tile.first', { href: '#s/' + s.id }, h('div.pict', {}, icon('plus', 30)), h('span', {}, 'Add a project')), '#s/' + s.id) : null; }),
     h('div.pair', {},
       due.length ? block('Coming up', null, h('ul.rows', {}, due.map(i => row(i, i.authors || i.next || '')))) : null,
       waiting.length ? block('Waiting on others', null, h('ul.rows', {}, waiting.map(i => row(i, i.wait, '')))) : null),
@@ -724,15 +750,22 @@ function grip(e, rowEl) {
     onkeydown: ev => { const d = { ArrowUp: -1, ArrowDown: 1 }[ev.key]; if (d) { ev.preventDefault(); nudge(e.id, d); } },
     onpointerdown: ev => {
       if (ev.button) return; ev.preventDefault(); const row = rowEl(), g = ev.currentTarget, near = o => row.parentElement.contains(o) && o.classList?.contains('ent') && R[o.dataset.id]?.group === R[e.id].group && o.classList.contains('done') === row.classList.contains('done');
-      g.setPointerCapture(ev.pointerId); dragging = true; row.classList.add('drag'); let moved = false;
-      // the held line stays put in the page and its neighbours move around it: moving the line itself would end the drag
-      const mid = o => { const b = o.getBoundingClientRect(); return b.top + b.height / 2; };
+      g.setPointerCapture(ev.pointerId); dragging = true; row.classList.add('drag'); let moved = false, dy = 0;
+      // the held line follows the pointer. In the page itself its neighbours move around it, because moving the line would end the drag.
+      const top = o => o.offsetTop, zero = () => row.getBoundingClientRect().top - dy - top(row), from = ev.clientY - row.getBoundingClientRect().top;
+      const calm = matchMedia('(prefers-reduced-motion:reduce)').matches || styleNow() === 'eink';
+      const slide = (o, was) => calm || o.animate([{ transform: `translateY(${was - top(o)}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' });
+      const swap = (o, put) => { const was = top(o); put(); slide(o, was); moved = true; };
       const onMove = m => {
-        for (let o; (o = row.nextElementSibling) && near(o) && m.clientY > mid(o); moved = true) row.before(o);
-        for (let o; (o = row.previousElementSibling) && near(o) && m.clientY < mid(o); moved = true) row.after(o);
+        const z = zero(), l = [...row.parentElement.children].filter(o => o === row || near(o)), end = l[l.length - 1];
+        const at = Math.max(top(l[0]) - 8, Math.min(m.clientY - from - z, top(end) + end.offsetHeight - row.offsetHeight + 8)), mid = at + row.offsetHeight / 2;
+        for (let o; (o = row.nextElementSibling) && near(o) && mid > top(o) + o.offsetHeight / 2;) swap(o, () => row.before(o));
+        for (let o; (o = row.previousElementSibling) && near(o) && mid < top(o) + o.offsetHeight / 2;) swap(o, () => row.after(o));
+        dy = at - top(row); row.style.setProperty('--dy', dy + 'px');
       };
       const end = () => { g.removeEventListener('pointermove', onMove); g.removeEventListener('pointerup', end); g.removeEventListener('pointercancel', end); dragging = false; row.classList.remove('drag');
-        const p = row.previousElementSibling, n = row.nextElementSibling; if (moved) reorder(e.id, near(p || document.body) ? p.dataset.id : null, near(n || document.body) ? n.dataset.id : null); if (moved || pending) render(); };
+        const p = row.previousElementSibling, n = row.nextElementSibling; if (moved) reorder(e.id, near(p || document.body) ? p.dataset.id : null, near(n || document.body) ? n.dataset.id : null); if (moved || pending) render();
+        const now = document.querySelector(`.ent[data-id="${e.id}"]`); if (now && dy && !calm) now.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); };
       g.addEventListener('pointermove', onMove); g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
     } }, icon('grip', 16));
 }
@@ -748,8 +781,9 @@ function entryRow(e, kind, item, home) {   // home: the project it belongs to, w
   const more = h('button.x.more', { 'data-key': 'mo' + e.id, 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [
     ...(open ? [[e.star ? 'Remove priority' : 'Make it a priority', star], [e.due ? 'Change the deadline' : 'Set a deadline', () => setDue(more)], ['How long it takes', () => setTime(more)]] : []),
     ...(can ? R[item].next ? [['Do it now', () => toStep(item, e.id, true)], ['Do it after the other steps', () => toStep(item, e.id, false)]] : [['Do this next', () => toStep(item, e.id, true)]] : []),
+    ...(kind === 'note' ? [] : [['Add a link', () => linkDialog(e.id, 'text')]]),
     ...(home ? [['Open the project', () => go('#i/' + home.id)]] : [['Move up', () => nudge(e.id, -1)], ['Move down', () => nudge(e.id, 1)]]), ['Delete', del]]) }, icon('dots', 18));
-  const tags = open && (home || e.due || e.time) ? h('div.tags', {}, home ? h('a.proj', { href: '#i/' + home.id }, rich(home.title)) : null,
+  const tags = open && (home || e.due || e.time) ? h('div.tags', {}, home ? h('a.proj', { href: '#i/' + home.id }, rich(home.title, true)) : null,
     e.due ? h('button', { class: daysTo(e.due) <= 3 ? 'soon' : '', 'aria-label': 'Deadline: ' + dueText(e.due), onclick: ev => setDue(ev.currentTarget) }, (daysTo(e.due) < 0 ? 'Was due ' : 'Due ') + dueText(e.due).replace(/^(Today|Tomorrow|Yesterday)$/, s => s.toLowerCase())) : null,
     timeName(e.time) ? h('button', { 'aria-label': 'Takes ' + timeName(e.time), onclick: ev => setTime(ev.currentTarget) }, timeName(e.time)) : null) : null;
   const text = editable(e.id, 'text', { label: 'text', multi: true, empty: 'Empty', required: 'Empty' });
@@ -763,7 +797,7 @@ function entryRow(e, kind, item, home) {   // home: the project it belongs to, w
 }
 function urgent() {   // to-dos inside open projects that are a priority, or due within three days
   return all('entry', e => !e.done && (e.star || (e.due && daysTo(e.due) <= 3)) && alive(e.group) && R[e.group].t === 'group' && R[e.group].kind === 'check').map(e => ({ e, i: { id: R[e.group].item, ...R[R[e.group].item] } }))
-    .filter(({ i }) => alive(i.id) && alive(i.sec) && !['done', 'paused', 'read'].includes(i.status)).sort((a, b) => (a.e.due || '9') < (b.e.due || '9') ? -1 : (a.e.due || '9') > (b.e.due || '9') ? 1 : byOrder(a.e, b.e));
+    .filter(({ e, i }) => alive(i.id) && alive(i.sec) && !['done', 'paused', 'read'].includes(i.status) && (forToday(i) || (e.due && daysTo(e.due) <= 3))).sort((a, b) => (a.e.due || '9') < (b.e.due || '9') ? -1 : (a.e.due || '9') > (b.e.due || '9') ? 1 : byOrder(a.e, b.e));
 }
 function itemView(id) {
   if (!alive(id) || !alive(R[id].sec)) return missing();
@@ -789,7 +823,8 @@ function itemView(id) {
         addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); })) : null),
     h('div.facts', {}, fact(dueName, dateField(id, dueName)),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
-      fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link', after: () => { if (paper) fillPaper(id); } }))),
+      fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link', after: () => { if (paper) fillPaper(id); } })),
+      paper ? null : h('div.wide', {}, h('span.k', {}, 'Show on Home'), dayPicker(id))),
     paper && i.abstract ? h('section.grp.abs', {}, h('div.gh', {}, h('h2', {}, 'Abstract')), h('div.panel', {}, editable(id, 'abstract', { label: 'abstract', multi: true, empty: 'Paste the abstract' }))) : null,
     h('div.lists', {}, groups(id).map(group)),
     h('div.acts.foot', {}, h('button.btn', { onclick: () => groupDialog(id) }, icon('plus', 17), 'Add a list'), h('button.btn.quiet', { onclick: () => remove(id, 'Entry', '#s/' + i.sec) }, 'Delete ' + (paper ? 'paper' : sec.kind === 'project' ? 'project' : 'this'))),
@@ -876,13 +911,13 @@ function palette() {
       all('entry', e => hit(e, 'text')).forEach(e => { const it = R[e.group]?.item || e.item; if (it && (e.item || alive(e.group)) && alive(it) && alive(R[it].sec) && !hits.has(it)) hits.set(it, e.text); });
     }
     const reps = q ? repeats().filter(e => hit(e, 'text')).slice(0, 4) : [];
-    opts = [...hits].slice(0, 12).map(([id, sub]) => ({ mark: emblem(id), text: rich(R[id].title), sub, run: () => { closeDlg(); go('#i/' + id); } }));
-    reps.forEach(e => opts.push({ mark: h('span.plus', {}, icon('art')), text: rich(e.text), sub: often(e) + '. Next: ' + dueText(e.due), run: () => { closeDlg(); repeatDialog(e.id); } }));
+    opts = [...hits].slice(0, 12).map(([id, sub]) => ({ mark: emblem(id), text: rich(R[id].title, true), sub, run: () => { closeDlg(); go('#i/' + id); } }));
+    reps.forEach(e => opts.push({ mark: h('span.plus', {}, icon('art')), text: rich(e.text, true), sub: often(e) + '. Next: ' + dueText(e.due), run: () => { closeDlg(); repeatDialog(e.id); } }));
     const plus = (text, sub, run) => ({ mark: h('span.plus', {}, icon('plus')), text, sub, run });
     if (q) opts.push(plus(`Add to-do “${q}”`, 'To-dos', () => { add({ t: 'entry', group: 'inbox', text: q }); closeDlg(); render(); toast('Added to your to-dos'); }),
       ...sections().map(s => plus(`Add “${q}”`, s.name, () => { const n = newItem(s.id, q); closeDlg(); go('#i/' + n); })));
     sel = Math.min(sel, Math.max(0, opts.length - 1));
-    ul.replaceChildren(...(opts.length ? opts.map((o, k) => h('li', { role: 'option', id: 'opt' + k, onclick: o.run, onpointermove: () => { if (sel !== k) { sel = k; mark(); } } }, o.mark, h('div', {}, o.text, o.sub ? h('p', {}, rich(o.sub)) : null))) : [h('p.empty-note', { style: 'padding:1rem' }, 'Start typing to add your first project, paper or to-do.')]));
+    ul.replaceChildren(...(opts.length ? opts.map((o, k) => h('li', { role: 'option', id: 'opt' + k, onclick: o.run, onpointermove: () => { if (sel !== k) { sel = k; mark(); } } }, o.mark, h('div', {}, o.text, o.sub ? h('p', {}, rich(o.sub, true)) : null))) : [h('p.empty-note', { style: 'padding:1rem' }, 'Start typing to add your first project, paper or to-do.')]));
     mark();
   }
   run(); dialog(i, ul); $('#dlg').classList.add('cmd'); i.focus();
@@ -909,6 +944,13 @@ function sectionDialog(id) {
       h('button.btn.danger', { type: 'button', onclick: () => { closeDlg(); remove(id, s.name, '#now'); } }, 'Delete section')) : null,
     h('div.acts', {}, h('button.btn.main', {}, id ? 'Save' : 'Create section'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cancel'))));
   name.focus();
+}
+function linkDialog(id, field) {   // adds a link to the end of a step or a to-do
+  const url = h('input', { type: 'url', required: true, placeholder: 'https://', pattern: '[Hh][Tt][Tt][Pp][Ss]?://[^\\s\\)]+', title: 'An address that starts with https://' }), name = h('input', { type: 'text', maxlength: 80, placeholder: 'Overleaf draft' });
+  dialog(h('form', { onsubmit: e => { e.preventDefault(); const u = url.value.trim(), n = name.value.trim().replace(/[[\]]/g, ''); closeDlg(); set(id, { [field]: `${R[id][field] || ''} ${n ? `[${n}](${u})` : u}`.trim() }); render(); } },
+    h('h2', {}, 'Add a link'), h('label.field', {}, h('span', {}, 'Address'), url), h('label.field', {}, h('span', {}, 'Name to show, if you like'), name),
+    h('div.acts', {}, h('button.btn.main', {}, 'Add link'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Cancel'))));
+  url.focus();
 }
 function groupDialog(item) {
   const name = h('input', { type: 'text', placeholder: 'Questions for my advisor', required: true, maxlength: 60 });
@@ -1044,9 +1086,9 @@ document.addEventListener('focusout', () => setTimeout(() => { if (pending && !t
 function render(focus) {
   pending = false;
   const [v, id] = (location.hash || '#now').slice(1).split('/');
-  const open = [...document.querySelectorAll('main details')].map(d => d.open);
+  const fold = d => d.className || d.querySelector('summary').textContent.replace(/\d+/g, ''), open = Object.fromEntries([...document.querySelectorAll('main details')].map(d => [fold(d), d.open]));
   $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : v === 'settings' ? settingsView() : nowView()).flat(Infinity).filter(Boolean));
-  if (v + id === render.last) document.querySelectorAll('main details').forEach((d, k) => { d.open = !!open[k]; });
+  if (v + id === render.last) document.querySelectorAll('main details').forEach(d => { d.open = open[fold(d)] ?? d.open; });
   render.last = v + id;
   applyLook(); drawNav(); drawGlow(); badge(); drawnOn = iso(new Date());
   document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : v === 'settings' ? 'Settings' : 'Home') + ' | Slate';

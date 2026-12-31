@@ -25,6 +25,8 @@ With many projects running, the hard part is picking one up again after three we
 
 - **Next steps first.** Choose 30 minutes, 2 hours or a full day, and see every step that fits. Tick one off and the project's following step takes its place.
 - **To-dos with a priority, a deadline and a time.** Star a to-do inside any project and it shows on Home, and so does anything due within three days.
+- **Days of the week for a project.** Keep one for Mondays and Thursdays, say, and Home shows it only then.
+- **Links** in any step or to-do. Paste an address, write `[a name](https://…)`, or use Add a link in its menu.
 - **Repeating reminders**, such as a weekly group meeting or a monthly backup. Tick one and it comes back on its next date. Add it to your calendar to get a real alert.
 - **Projects** with to-dos, calculations and results. Add your own lists, drag to reorder, and turn any to-do into the next step.
 - **LaTeX everywhere.** Write `$E = mc^2$` in a title, a note or a result.

@@ -35,3 +35,5 @@
   @media (max-width:52rem){h1{font-size:1.875rem}.next{font-size:1.375rem}.hero{gap:1.125rem}}
   @media (max-width:68rem){.todos{border-left:0;border-top:1px solid var(--rule);padding:1rem 0 0}}
 }
+
+:root[data-style=print]{.daypick button,.ent.drag::after,.ent.drag::before{border-radius:0}.daypick button{background:none;box-shadow:inset 0 0 0 1px var(--rule)}.daypick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}}

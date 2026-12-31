@@ -36,3 +36,5 @@
 :root[data-style=swiss][data-theme=light]{--ac:color-mix(in oklab,var(--g1) 56%,#000);--fill:color-mix(in oklab,var(--g1) 62%,#000)}
 :root[data-style=swiss][data-skin=signal]{--ac:#e30613;--fill:#e30613}
 :root[data-style=swiss][data-theme=light] :is(.panel,.nextup,.facts,.hero){background:none;box-shadow:none}
+
+:root[data-style=swiss]{.daypick button,.ent.drag::after,.ent.drag::before{border-radius:0}}
