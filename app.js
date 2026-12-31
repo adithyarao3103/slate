@@ -582,7 +582,11 @@ function dropStep(id) {   // delete the next step: the one behind it moves up
 }
 function firstStep(id) {
   const i = R[id], e = { id, text: i.next || '' };
-  const text = h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => { if (v) return; if (!promote(id)) setLead(id, null); setTimeout(() => render(), 150); } }));
+  const text = h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => {
+    if (v && e.text) return;   // only its words changed
+    if (!v && !promote(id)) setLead(id, null);
+    setTimeout(() => { const free = document.activeElement === document.body; softRender(); if (v && free) $('[data-key="step"]')?.focus(); }, 150);   // a first step: show Done, its time and its menu, ready for the step after it
+  } }));
   const setDue = x => { set(id, { nextDue: x }); render('mo' + id); };
   const more = h('button.x.more', { 'data-key': 'mo' + id, 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [[i.nextDue ? 'Change the deadline' : 'Set a deadline', () => calendarPop(more, i.nextDue, setDue, true)], ['Add a link', () => linkDialog(id, 'next')], ['Move down', () => nudge(id, 1)], ['Delete', () => dropStep(id)]]) }, icon('dots', 18));
   const row = h('div.ent.one', { 'data-id': id, 'data-step': id }, h('span.no', { 'aria-hidden': 'true' }), i.next && i.nextDue ? h('div.enttext', {}, text, h('div.tags', {}, dueButton(i.nextDue, setDue))) : text,
@@ -1102,7 +1106,7 @@ function itemView(id) {
       i.next || queue(id).length ? addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); }) : null),
     h('div.facts', {}, fact(dueName, dateField(id, dueName)),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
-      fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link', after: () => { if (paper) fillPaper(id); } })),
+      fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link', after: () => { if (paper) fillPaper(id); setTimeout(softRender, 150); } })),
       paper ? null : h('div.wide', {}, h('span.k', {}, 'Show on Home'), dayPicker(id))),
     paper && i.abstract ? h('section.grp.abs', {}, h('div.gh', {}, h('h2', {}, 'Abstract')), h('div.panel', {}, editable(id, 'abstract', { label: 'abstract', multi: true, empty: 'Paste the abstract' }))) : null,
     h('div.lists', {}, groups(id).map(group)),
