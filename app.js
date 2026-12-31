@@ -596,10 +596,10 @@ function firstStep(id) {
 }
 function finish(id) {
   if (!id || !R[id].next) return;
-  const old = lead(id), log = add({ t: 'log', item: id, text: old.text });
+  const old = lead(id), log = add({ t: 'log', item: id, text: old.text, time: old.time, due: old.due });
   setLead(id, null); const q = promote(id); render();
   if (!q) {   // ask once the drawing has been seen, unless you have moved on by then
-    const page = location.hash, ask = () => { if (location.hash === page && alive(id) && !R[id].next && !$('#dlg').open && !typing()) askNext(id, 'Done. What comes next?'); };
+    const page = location.hash, ask = () => { if (location.hash === page && alive(id) && !R[id].next && !$('#dlg').open && !typing()) askNext(id, 'Done. What comes next?', log); };
     return still() ? ask() : void setTimeout(ask, page.startsWith('#i/') ? 900 : isHidden('day') ? 1100 : 2600);
   }
   toast('Done. The next one is up', 'Undo', () => { set(log, { del: true }); set(q.id, { del: false }); setLead(id, old); render(); });
@@ -610,12 +610,21 @@ function timeTag(id) {   // works for a project's next step and for the steps be
     onclick: () => menuPop(b, [...TIMES.map(([t, n]) => [n, () => { set(id, { time: t }); render('tt' + id); }, v === t]), ['Not sure', () => { set(id, { time: null }); render('tt' + id); }, !v]]) }, name || 'How long?');
   return b;
 }
-function askNext(id, title = 'What comes next?') {
+function undone(id) {   // take back a finished step or to-do. A step becomes the next one again and the others wait behind it
+  const x = R[id]; if (!alive(id)) return;
+  if (x.t !== 'log') { const at = x.doneAt ?? null; set(id, { done: false, doneAt: null }); render(); return toast('Back in your to-dos', 'Undo', () => { set(id, { done: true, doneAt: at }); render(); }); }
+  const item = x.item, old = lead(item); let made = null;
+  if (old.text) { made = behind(item, old); const first = queue(item).find(e => e.id !== made); if (first) set(made, { order: first.order - 1000 }); }
+  setLead(item, x); set(id, { del: true }); render();
+  toast('Back as the next step', 'Undo', () => { if (made) set(made, { del: true }); setLead(item, old); set(id, { del: false }); render(); });
+}
+const undoneButton = (id, text) => h('button.undone', { 'aria-label': 'Not done: ' + plain(text), title: 'Put it back on the list', onclick: () => undone(id) }, 'Not done');
+function askNext(id, title = 'What comes next?', log) {   // log: the step just finished, if that is why we ask
   const i = h('input', { type: 'text', 'aria-label': 'Next step', placeholder: 'One small thing you could start on straight away', autocomplete: 'off' });
   dialog(h('form', { onsubmit: e => { e.preventDefault(); const v = i.value.trim(); if (!v) return i.focus(); addStep(id, v); closeDlg(); render(); } },
     h('div.ask', {}, cover(id, 'th big'), h('div', {}, h('h2', {}, title), h('p.sub', {}, rich(R[id].title)))),
     h('label.field', {}, h('span.vh', {}, 'Next step'), i),
-    h('div.acts', {}, h('button.btn.main', {}, 'Save next step'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Decide later'))));
+    h('div.acts', {}, h('button.btn.main', {}, 'Save next step'), h('button.btn', { type: 'button', onclick: closeDlg }, 'Decide later'), log ? h('button.btn.quiet', { type: 'button', onclick: () => { closeDlg(); undone(log); } }, 'It’s not done') : null)));
   i.focus();
 }
 // the same colour with its hue turned by some degrees
@@ -798,8 +807,8 @@ const block = (title, sub, ...kids) => h('section.shelf', {}, h('div.bh', {}, h(
 // ---------- what I did ----------
 const weekOf = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() - WEEK0 + 7) % 7); return d.getTime(); };
 let weeksShown = 4;
-const doneLines = () => [...all('log', l => alive(l.item)).map(l => ({ item: l.item, text: l.text, at: l.order })),
-  ...all('entry', e => e.done && e.doneAt).map(e => ({ item: alive(e.group) ? R[e.group].item : null, own: e.group === 'inbox', text: e.text, at: e.doneAt })).filter(x => x.own || (x.item && alive(x.item)))].sort((a, b) => a.at - b.at);
+const doneLines = () => [...all('log', l => alive(l.item)).map(l => ({ id: l.id, item: l.item, text: l.text, at: l.order })),
+  ...all('entry', e => e.done && e.doneAt).map(e => ({ id: e.id, item: alive(e.group) ? R[e.group].item : null, own: e.group === 'inbox', text: e.text, at: e.doneAt })).filter(x => x.own || (x.item && alive(x.item)))].sort((a, b) => a.at - b.at);
 
 /* Each day has its own drawing, grown from its date. It starts faint, and every step or to-do finished that day inks in
    the next piece of it in the color of its project. All of these are 120 high and as wide as asked, and give a list of
@@ -876,7 +885,7 @@ function didView() {
     shown.map(w => { const [name, range] = weekName(w.start); return h('section.shelf.did', {}, h('div.bh', {}, h('h2', {}, name), range ? h('span', {}, range) : null, h('button.btn', { 'aria-label': 'Copy ' + name, onclick: () => copyText(didText([w])) }, 'Copy')),
       h('div.dayrow7', {}, [...new Set(w.groups.flatMap(g => g[2]).map(x => iso(new Date(x.at))))].sort().map(d => { const l = w.groups.flatMap(g => g[2]).filter(x => iso(new Date(x.at)) === d).sort((a, b) => a.at - b.at); return h('figure.day.mini7', {}, dayArt(d, l, 300), h('figcaption', {}, asDate(d).toLocaleDateString(undefined, { weekday: 'long' }))); })),
       h('div.didlist', {}, w.groups.map(([title, id, l]) => h('div.didone', {}, h('h3', {}, id ? h('a', { href: '#i/' + id }, rich(title, true)) : title),
-        h('ul', {}, l.map(x => h('li', {}, h('span', {}, rich(x.text)), h('time', {}, new Date(x.at).toLocaleDateString(undefined, { weekday: 'short' }))))))))); }),
+        h('ul', {}, l.map(x => h('li', {}, h('span', {}, rich(x.text)), undoneButton(x.id, x.text), h('time', {}, new Date(x.at).toLocaleDateString(undefined, { weekday: 'short' }))))))))); }),
     weeks.length > shown.length ? h('button.btn.older', { 'data-key': 'older', onclick: () => { weeksShown += 8; render('older'); } }, 'Show earlier weeks') : null];
 }
 
@@ -1103,15 +1112,15 @@ function itemView(id) {
           h('button.btn', { onclick: () => setStatus(id, done ? (paper ? 'toread' : 'active') : paper ? 'read' : 'done') }, done ? null : icon('tick', 17), done ? (paper ? 'Back to reading list' : 'Make active again') : paper ? 'Mark as read' : 'Mark as finished'), statusSelect(id),
           no && !i.abstract ? h('button.btn', { disabled: asking.has(id), onclick: () => { fillPaper(id); render(); } }, asking.has(id) ? 'Getting details…' : 'Get title and abstract') : null))),
     paper ? null : h('section.nextup', {}, h('span.k', {}, queue(id).length ? 'Next steps' : 'Next step'), h('div.steps', {}, firstStep(id), queue(id).map(e => entryRow(e, 'step'))),
-      i.next || queue(id).length ? addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); }) : null),
+      i.next || queue(id).length ? addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); }) : null,
+      log.length ? h('details.fin.steplog', {}, h('summary', {}, `Finished steps (${log.length})`), h('ul.log', {}, log.map(l => h('li', {}, h('time', {}, dateText(l.order)), h('span', {}, rich(l.text)), undoneButton(l.id, l.text))))) : null),
     h('div.facts', {}, fact(dueName, dateField(id, dueName)),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
       fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link', after: () => { if (paper) fillPaper(id); setTimeout(softRender, 150); } })),
       paper ? null : h('div.wide', {}, h('span.k', {}, 'Show on Home'), dayPicker(id))),
     paper && i.abstract ? h('section.grp.abs', {}, h('div.gh', {}, h('h2', {}, 'Abstract')), h('div.panel', {}, editable(id, 'abstract', { label: 'abstract', multi: true, empty: 'Paste the abstract' }))) : null,
     h('div.lists', {}, groups(id).map(group)),
-    h('div.acts.foot', {}, h('button.btn', { onclick: () => groupDialog(id) }, icon('plus', 17), 'Add a list'), h('button.btn.quiet', { onclick: () => remove(id, 'Entry', '#s/' + i.sec) }, 'Delete ' + (paper ? 'paper' : sec.kind === 'project' ? 'project' : 'this'))),
-    log.length ? h('details', {}, h('summary', {}, `Finished steps (${log.length})`), h('ul.log', {}, log.map(l => h('li', {}, h('time', {}, dateText(l.order)), h('span', {}, rich(l.text)))))) : null];
+    h('div.acts.foot', {}, h('button.btn', { onclick: () => groupDialog(id) }, icon('plus', 17), 'Add a list'), h('button.btn.quiet', { onclick: () => remove(id, 'Entry', '#s/' + i.sec) }, 'Delete ' + (paper ? 'paper' : sec.kind === 'project' ? 'project' : 'this')))];
 }
 
 // ---------- settings ----------
