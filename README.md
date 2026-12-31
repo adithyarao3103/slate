@@ -124,5 +124,5 @@ Math is drawn by [KaTeX](https://katex.org). The fonts are Geist, Roboto Flex, S
 
 <div align="center">
 <br>
-<sub>The project covers are drawn in code. The letters of a name choose one of 18 kinds of drawing and every number in it.</sub>
+<sub>The project covers are drawn in code. The letters of a name choose one of 18 kinds of drawing and every number in it. Point at one and it moves in its own way: the doughnut rolls, the waves ripple, the nerve cell fires.</sub>
 </div>
