@@ -36,3 +36,5 @@
 @keyframes blink{50%{opacity:0}}
 
 :root[data-style=terminal]{.daypick button,.ent.drag::after,.ent.drag::before{border-radius:0}.daypick button{background:none;box-shadow:inset 0 0 0 1px var(--line);font-weight:400}.daypick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}}
+:root[data-style=terminal]{.wcard,.wday{border-radius:0;background:none}.wday{box-shadow:none;border:1px solid var(--line)}.wday.today{border-color:var(--on)}.wcard{box-shadow:inset 0 0 0 1px var(--line)}.didone h3{font-size:.875rem}}
+:root[data-style=terminal] .todos .gh .foldbtn{background:var(--bg);height:1.25rem}

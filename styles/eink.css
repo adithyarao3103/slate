@@ -32,3 +32,6 @@
 :root[data-style=eink][data-theme=light] :is(.panel,.nextup,.facts,.hero){background:none}
 
 :root[data-style=eink]{.daypick button{border:var(--l);background:none;min-width:2.75rem;height:2.75rem;font-size:1rem}.daypick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}.ent.drag::after{border:3px solid var(--ink);background:var(--bg)}}
+:root[data-style=eink]{.wcard,.wday{border:var(--l);background:none;box-shadow:none}.wday.today{border-width:3px}.wday h2 small,.wname small{font-size:1rem}.fin summary,.didone time{font-size:1rem}.wcard.ghost{background:var(--bg);border:3px solid var(--ink)}}
+:root[data-style=eink] .week{grid-template-columns:1fr;gap:.5rem}:root[data-style=eink] .wday{min-height:0;display:grid;grid-template-columns:var(--dayw,6.5rem) minmax(0,1fr);gap:.5rem;align-items:start;padding:.75rem}:root[data-style=eink] .wday h2{display:block;margin:.375rem 0}:root[data-style=eink] .wday h2 small{display:block}:root[data-style=eink] .wday .wcards{display:flex;flex-wrap:wrap;min-height:2.25rem}
+:root[data-style=eink] .wday{--dayw:8rem}

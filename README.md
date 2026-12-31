@@ -25,12 +25,14 @@ With many projects running, the hard part is picking one up again after three we
 
 - **Next steps first.** Choose 30 minutes, 2 hours or a full day, and see every step that fits. Tick one off and the project's following step takes its place.
 - **To-dos with a priority, a deadline and a time.** Star a to-do inside any project and it shows on Home, and so does anything due within three days.
-- **Days of the week for a project.** Keep one for Mondays and Thursdays, say, and Home shows it only then.
+- **Week.** Drag projects onto the days you want to work on them, and Home shows each one only then.
+- **What I did.** Finished steps and to-dos, week by week, ready to copy into a report.
+- **A Home you can trim.** Fold any part of it, or hide it in Settings.
 - **Links** in any step or to-do. Paste an address, write `[a name](https://…)`, or use Add a link in its menu.
 - **Repeating reminders**, such as a weekly group meeting or a monthly backup. Tick one and it comes back on its next date. Add it to your calendar to get a real alert.
 - **Projects** with to-dos, calculations and results. Add your own lists, drag to reorder, and turn any to-do into the next step.
 - **LaTeX everywhere.** Write `$E = mc^2$` in a title, a note or a result.
-- **Covers.** Every project gets a pattern drawn for it, or use your own photo. The page colors then follow the photo.
+- **Covers.** Every project gets a pattern grown from its own name. Pick a variation, give it any color, or use your own photo. The page colors then follow the photo.
 - **Papers to read.** Paste an arXiv number and the title, authors, abstract and link are filled in for you. On Android, share a paper straight to Slate.
 - **Your own sections**, such as a journal club or a talk, each entry with a date and a checklist.
 - **Works offline** on laptop, tablet and phone, and syncs when you are back online.
@@ -121,5 +123,5 @@ Math is drawn by [KaTeX](https://katex.org). The fonts are Geist, Roboto Flex, S
 
 <div align="center">
 <br>
-<sub>The project covers are drawn in code: a branching network, a hyperbolic disk, a sunflower spiral and seven more.</sub>
+<sub>The project covers are drawn in code. The letters of a name choose one of 18 kinds of drawing and every number in it.</sub>
 </div>

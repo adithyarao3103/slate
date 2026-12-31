@@ -37,3 +37,4 @@
   .cover,.hero .cover{background:color-mix(in oklab,var(--light) 55%,#fff)}}
 
 :root[data-style=material]{.daypick button{border-radius:99px}}
+:root[data-style=material]{.wday{border-radius:20px;background:var(--s1);box-shadow:none}.wday.today{background:var(--s2);box-shadow:inset 0 0 0 1.5px var(--on)}.wcard{border-radius:12px}}

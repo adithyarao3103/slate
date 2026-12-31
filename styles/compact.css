@@ -36,3 +36,4 @@
 :root[data-style=compact][data-theme=light]{--on:color-mix(in oklab,var(--g1) 58%,#000)}
 
 :root[data-style=compact]{.daypick button{border-radius:6px;height:1.75rem;font-size:.8125rem}}
+:root[data-style=compact]{.wday,.wcard{border-radius:6px}.wday .wcard{font-size:.8125rem}.wcard{padding-block:.125rem}}

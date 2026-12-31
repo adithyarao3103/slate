@@ -38,3 +38,5 @@
 :root[data-style=swiss][data-theme=light] :is(.panel,.nextup,.facts,.hero){background:none;box-shadow:none}
 
 :root[data-style=swiss]{.daypick button,.ent.drag::after,.ent.drag::before{border-radius:0}}
+:root[data-style=swiss]{.wcard,.wday{border-radius:0}.wday{background:none;box-shadow:none;border-top:2px solid var(--ink)}.wday.today{box-shadow:none;border-top:6px solid var(--ac)}.wday.today h2{color:var(--ac)}}
+:root[data-style=swiss] .did .bh .btn{margin-left:0;margin-top:.375rem}

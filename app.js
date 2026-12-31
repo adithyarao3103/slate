@@ -124,6 +124,7 @@ const ICON = {
   paper: '<path d="M12 6.500C10 5 7 4.600 4 5v13.500c3-.4 6 0 8 1.500 2-1.500 5-1.900 8-1.500V5c-3-.4-6 0-8 1.500zM12 6.500V20"/>', prep: '<rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>',
   plus: '<path d="M12 5.500v13M5.500 12h13"/>', search: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/>', menu: '<path d="M5 7h14M5 12h14M5 17h14"/>', back: '<path d="m14 6-6 6 6 6"/>', fwd: '<path d="m10 6 6 6-6 6"/>',
   up: '<path d="m6 14.500 6-6 6 6"/>', down: '<path d="m6 9.500 6 6 6-6"/>', close: '<path d="m7 7 10 10M17 7 7 17"/>', theme: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/>', tick: '<path d="m5.500 12.500 4.500 4.500 9-10"/>',
+  week: '<rect x="4" y="5" width="16" height="14" rx="2.500"/><path d="M9.300 5v14M14.700 5v14"/>',
   star: '<path d="m12 4 2.450 5.100 5.550.750-4.050 3.900 1 5.550L12 16.600 7.050 19.300l1-5.550L4 9.850l5.550-.750z" stroke-linejoin="round"/>',
   art: '<path d="M20 12a8 8 0 1 1-2.400-5.700M20 4v4h-4"/>' };
 function icon(name, size = 18) { const s = h('span.ic', { 'aria-hidden': 'true' }); s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`; return s; }
@@ -168,8 +169,26 @@ function pickPhoto(id) {
 function coverMenu(btn, id) {
   const has = !!R[id].photo, old = { photo: R[id].photo || null, tone: R[id].tone || null };
   menuPop(btn, [[has ? 'Change photo' : 'Use a photo', () => pickPhoto(id)],
-    has ? ['Use a pattern', () => { set(id, { photo: null, tone: null }, false); render(); toast('Back to the pattern', 'Undo', () => { set(id, old, false); render(); }); }]
-      : ['Next pattern', () => { set(id, { cover: coverNo(id) + 1 }, false); render('art'); }]]);
+    has ? ['Remove the photo', () => { set(id, { photo: null, tone: null }, false); render(); toast('Back to the pattern', 'Undo', () => { set(id, old, false); render(); }); }] : null,
+    ['Choose a pattern or color', () => patternDialog(id)]].filter(Boolean));
+}
+function patternDialog(id) {   // the pattern of the name, variations on it, and the ten fixed drawings
+  const keys = ['cover', 'seed', 'hue', 'ink', 'photo', 'tone'], old = Object.fromEntries(keys.map(k => [k, R[id][k] ?? null])), box = h('div'); let from = 0;
+  const name = R[id].title || 'Untitled', use = v => { set(id, { photo: null, tone: null, ...v }, false); draw(); render(); };
+  const row = h('div.hues', { role: 'group', 'aria-label': 'Color' });
+  const pick = (art, label, on, v) => h('button.pat', { type: 'button', title: label, 'aria-label': label, 'aria-pressed': String(on), onclick: () => { use(v); mark(); } }, pane(art, ownInks(id), 'th mid'));
+  const draw = () => { const i = R[id], none = !i.photo;
+    box.replaceChildren(h('div.pats', {}, pick(grow(name), 'From the name', none && !i.seed && !Number.isInteger(i.cover), { seed: null, cover: null, hue: hueNo(id) }),
+        range(11).map(k => { const seed = name + ' ' + (from + k + 2); return pick(grow(seed), 'Variation ' + (from + k + 1), none && i.seed === seed, { seed, cover: null, hue: hueNo(id) }); })),
+      h('div.acts', {}, h('button.btn', { type: 'button', onclick: () => { from += 11; draw(); } }, icon('art', 16), 'More'), from ? h('button.btn', { type: 'button', onclick: () => { from -= 11; draw(); } }, 'Back') : null),
+      h('h3', {}, 'Fixed drawings'), h('div.pats', {}, DRAW.map((f, k) => pick(f('A', 'B'), 'Drawing ' + (k + 1), none && !i.seed && Number.isInteger(i.cover) && i.cover % 10 === k, { seed: null, cover: k, hue: hueNo(id) })))); };
+  const any = h('input.anycolor', { type: 'color', 'aria-label': 'Any color', title: 'Any color', value: R[id].ink || inks(id)[4], oninput: () => { set(id, { photo: null, tone: null, ink: any.value }, false); draw(); mark(); clearTimeout(any.wait); any.wait = setTimeout(() => render(), 120); } });
+  const mark = () => { const i = R[id]; [...row.children].forEach((b, k) => b.setAttribute('aria-pressed', String(!i.photo && (b === any.parentNode ? !!i.ink : !i.ink && hueNo(id) === k)))); };
+  row.append(...INKS.map((c, k) => h('button', { type: 'button', 'aria-label': 'Color ' + (k + 1), style: `background:linear-gradient(135deg,${c[4]},${c[3]})`, onclick: () => { use({ hue: k, ink: null }); mark(); } })), h('label.any', { title: 'Any color' }, any)); mark();
+  draw();
+  dialog(h('h2', {}, 'Choose a pattern'), h('p.sub', {}, 'The first one is grown from the name “', rich(name, true), '”. The others are variations on it.'), box, h('h3', {}, 'Color'), row,
+    h('div.acts', {}, h('button.btn.main', { type: 'button', onclick: closeDlg }, 'Done'), h('button.btn', { type: 'button', onclick: () => { set(id, old, false); closeDlg(); render(); } }, 'Cancel')));
+  $('#dlg').scrollTop = 0;
 }
 const usedPhotos = () => [...new Set(all('item', i => alive(i.sec) && picName(i.photo)).map(i => i.photo))];
 const picURL = n => `/repos/${cfg.repo}/contents/photos/${n}.jpg`, picTries = {};
@@ -219,21 +238,89 @@ const DRAW = [
   (a, b) => [[28, 28], [72, 28], [28, 72], [72, 72]].map((p, j) => range(6).map(k => `<circle cx="${p[0]}" cy="${p[1]}" r="${4 + k * 5.4}" stroke="${j % 3 ? a : b}" stroke-width="1.200"/>`).join('') + dotAt(p, 3.400, j % 3 ? a : b)).join(''),
   // a branching network
   (a, b) => { let o = ''; for (let l = 0; l < 5; l++) { const n = 2 ** l, y = 14 + l * 18; for (let k = 0; k < n; k++) { const x = 100 * (k + .5) / n; if (l < 4) for (const s of [0, 1]) o += seg([x, y], [100 * (2 * k + s + .5) / (2 * n), y + 18], a, 1.700); o += dotAt([x, y], f1(6 - l), l % 2 ? a : b); } } return o; }];
+/* Patterns grown from a name. The letters of the name seed a small random number generator, which picks one of the
+   kinds of drawing below and every number in it, so a name always gives the same picture and two names hardly ever do. */
+function dice(text) {
+  let s = 1779033703 ^ text.length; for (const ch of text) { s = Math.imul(s ^ ch.codePointAt(0), 3432918353); s = s << 13 | s >>> 19; }
+  s = Math.imul(s ^ s >>> 16, 2246822507); s = Math.imul(s ^ s >>> 13, 3266489909); s ^= s >>> 16;
+  const next = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  return { next, real: (lo, hi) => lo + (hi - lo) * next(), int: (lo, hi) => lo + Math.floor(next() * (hi - lo + 1)), pick: l => l[Math.floor(next() * l.length)] };
+}
+const TAU = 2 * Math.PI, polar = (r, t, cx = 50, cy = 50) => [cx + r * Math.cos(t), cy + r * Math.sin(t)];
+const curve = (l, c, w, closed) => `<path d="M${l.map(p => p.map(f1).join(' ')).join('L')}${closed ? 'z' : ''}" stroke="${c}" stroke-width="${w}"/>`;
+const around = (n, f) => range(n).map(k => f(TAU * k / n, k));
+const common = (p, q) => q ? common(q, p % q) : p;
+const GROW = [
+  // a rose, walked in long strides
+  (d, a, b) => { const n = d.int(2, 7), step = d.pick([19, 29, 31, 37, 43, 47, 53, 59, 67, 71, 79, 89, 97]), at = deg => polar(43 * Math.sin(n * deg * TAU / 360), deg * TAU / 360); return curve(range(181).map(k => at(k * step)), a, .8) + curve(range(361).map(at), b, 2.4); },
+  // a curve that swings at two rates
+  (d, a, b) => { let p, q; do { p = d.int(2, 7); q = d.int(3, 8); } while (p === q || common(p, q) > 1); const s = d.real(.2, 1.3), n = d.int(2, 4), gap = d.real(.05, .12); return range(n).map(j => curve(around(260, t => [50 + 42 * Math.sin(p * t + s + j * gap), 50 + 42 * Math.sin(q * t)]), j ? b : a, j ? 1.2 : 3, true)).join(''); },
+  // chords from each point to its multiple
+  (d, a, b) => { const n = d.int(54, 84), m = d.pick([2, 3, 4, 5, 6, 7, 8, 11, 13]), turn = d.real(0, TAU), at = k => polar(43, turn + TAU * k / n); return range(n).map(k => seg(at(k), at(k * m), k % 3 ? a : b, .9)).join('') + `<circle cx="50" cy="50" r="43" stroke="${b}" stroke-width="2.2"/>`; },
+  // a wheel rolling inside a ring
+  (d, a, b) => { const R = d.int(7, 17); let r; do r = d.int(2, R - 2); while (common(R, r) > 1); const h = d.real(.55, 1.5), size = 43 / (R - r + h * r), f = s => curve(range(r * 60 + 1).map(k => { const t = TAU * k / 60, u = (R - r) / r * t; return [50 + s * size * ((R - r) * Math.cos(t) + h * r * Math.cos(u)), 50 + s * size * ((R - r) * Math.sin(t) - h * r * Math.sin(u))]; }), s === 1 ? a : b, s === 1 ? 1.6 : 1); return f(1) + f(d.real(.45, .7)); },
+  // polygons, each turned a little inside the last
+  (d, a, b) => { const n = d.int(3, 8), m = d.int(9, 16), twist = d.real(4, 17) * d.pick([-1, 1]), shrink = d.real(.82, .91), turn = d.real(-90, 90), every = d.int(2, 4); return range(m).map(k => curve(ring(n, 45 * shrink ** k, 50, 50, turn + k * twist), k % every ? a : b, k % every ? 1.2 : 2.6, true)).join(''); },
+  // seeds in a flower head
+  (d, a, b) => { const turn = d.pick([2.39996, 2.39996, 1.7374, 1.3607, 2.6379, 2.2, 1.9]) + d.real(-.004, .004), n = d.int(110, 170), grow = d.pick([-1, 0, 1]), c = d.int(2, 8), size = 43 / Math.sqrt(n); return range(n).map(k => { const r = size * Math.sqrt(k + .5); return dotAt(polar(r, k * turn), f1(grow > 0 ? .7 + r / 17 : grow < 0 ? 3.3 - r / 18 : 2), k % c ? a : b); }).join(''); },
+  // waves meeting
+  (d, a, b) => { const n = d.int(2, 4), turn = d.real(0, TAU), far = d.real(14, 24), gap = d.real(4.2, 6.4); return range(n).map(j => { const p = polar(far, turn + TAU * j / n + d.real(-.35, .35)), m = Math.floor((45 - far) / gap) + 1; return range(m).map(k => `<circle cx="${f1(p[0])}" cy="${f1(p[1])}" r="${f1(gap * (k + 1))}" stroke="${j % 2 ? b : a}" stroke-width="1.3"/>`).join('') + dotAt(p, 3, j % 2 ? b : a); }).join(''); },
+  // a nerve cell
+  (d, a, b) => { let o = ''; const grow = (p, t, len, w, depth) => { let q = p; const bend = d.real(-.22, .22), l = [p]; for (let s = 0; s < 4; s++) { t += bend; q = [q[0] + len / 4 * Math.cos(t), q[1] + len / 4 * Math.sin(t)]; l.push(q); } o += curve(l, depth % 2 ? a : b, f1(w)); if (depth < 4) for (const s of [-1, 1]) if (depth < 2 || d.next() < .85) grow(q, t + s * d.real(.25, .62), len * d.real(.6, .84), w * .72, depth + 1); else o += dotAt(q, 1.6, b); }; const n = d.int(4, 6), turn = d.real(0, TAU); range(n).forEach(k => grow([50, 50], turn + TAU * k / n + d.real(-.25, .25), d.real(12, 15), 4, 0)); return o + dotAt([50, 50], d.real(5, 8).toFixed(1), a); },
+  // a doughnut of wire
+  (d, a, b) => { const tilt = d.real(.45, 1.25), spin = d.real(0, Math.PI), hole = d.real(.32, .55), n = d.int(18, 30), m = d.int(6, 10), wind = d.pick([0, 0, 1, 2]), R = 43 / (1 + hole), at = (u, v) => { const x = R * (1 + hole * Math.cos(v)) * Math.cos(u), y = R * (1 + hole * Math.cos(v)) * Math.sin(u), z = R * hole * Math.sin(v), Y = y * Math.cos(tilt) - z * Math.sin(tilt); return [50 + x * Math.cos(spin) - Y * Math.sin(spin), 50 + x * Math.sin(spin) + Y * Math.cos(spin)]; }; return range(n).map(k => curve(around(28, v => at(TAU * k / n + (wind ? wind * v / n * 3 : 0), v)), a, .9, !wind)).join('') + range(m).map(k => curve(around(60, u => at(u, TAU * k / m)), b, 1.1, true)).join(''); },
+  // field lines between charges
+  (d, a, b) => { const n = d.int(2, 4), turn = d.real(0, TAU), q = range(n).map(j => ({ p: polar(d.real(15, 25), turn + TAU * j / n + d.real(-.3, .3)), e: j % 2 ? -1 : 1 })), per = d.int(12, 18); let o = ''; for (const s of q) for (let k = 0; k < per; k++) { let p = polar(2.5, TAU * (k + .5) / per, ...s.p); const l = [p]; for (let i = 0; i < 90; i++) { let x = 0, y = 0, hit = false; for (const c of q) { const X = p[0] - c.p[0], Y = p[1] - c.p[1], r2 = X * X + Y * Y; if (i > 2 && c !== s && r2 < 6) hit = true; x += c.e * X / r2 ** 1.5; y += c.e * Y / r2 ** 1.5; } const m = Math.hypot(x, y) || 1; p = [p[0] + s.e * 1.5 * x / m, p[1] + s.e * 1.5 * y / m]; if (hit || Math.hypot(p[0] - 50, p[1] - 50) > 45) break; l.push(p); } if (s.e > 0 || n === 3 || Math.hypot(l[l.length - 1][0] - 50, l[l.length - 1][1] - 50) > 42) o += curve(l, s.e > 0 ? a : b, 1.1); } return o + q.map(c => dotAt(c.p, 4.5, c.e > 0 ? a : b)).join(''); },
+  // tiles of quarter circles
+  (d, a, b) => { const n = d.int(4, 7), s = 84 / n, w = f1(18 / n), lean = d.real(.3, .7), twin = d.next() < .5; let o = ''; for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) { const X = 8 + x * s, Y = 8 + y * s, flip = d.next() < lean, arc = (r, one) => { const c = one === ((x + y) % 2 === 0) ? a : b, p = one ? (flip ? [[X + r, Y], [X, Y + r], 1] : [[X + s - r, Y], [X + s, Y + r], 0]) : (flip ? [[X + s, Y + s - r], [X + s - r, Y + s], 0] : [[X, Y + s - r], [X + r, Y + s], 1]); if (!one && flip) return `<path d="M${pts([p[0]])}A${f1(r)} ${f1(r)} 0 0 0 ${pts([p[1]])}" stroke="${c}" stroke-width="${w}"/>`; return `<path d="M${pts([p[0]])}A${f1(r)} ${f1(r)} 0 0 ${p[2]} ${pts([p[1]])}" stroke="${c}" stroke-width="${w}"/>`; }; for (const r of twin ? [s / 3, 2 * s / 3] : [s / 2]) o += arc(r, true) + arc(r, false); } return o; },
+  // two gratings laid over each other
+  (d, a, b) => { const n = d.int(15, 22), turn = d.real(0, Math.PI), off = d.real(.09, .5), bow = d.real(0, 16) * d.pick([-1, 1]), lines = (t, c, bend) => range(n).map(k => { const y = -42 + 84 * (k + .5) / n, x = Math.sqrt(Math.max(0, 44 * 44 - y * y)), put = (u, v) => [50 + u * Math.cos(t) - v * Math.sin(t), 50 + u * Math.sin(t) + v * Math.cos(t)]; return curve(range(13).map(i => { const u = -x + x * i / 6; return put(u, y + bend * (1 - (u / 44) ** 2) * (1 - (y / 44) ** 2)); }), c, 1.2); }).join(''); return lines(turn, a, 0) + lines(turn + off, b, bow); },
+  // a map of hills
+  (d, a, b) => { const w = range(4).map(k => [k + d.int(1, 3), d.real(.04, .2) / (k * .5 + 1), d.real(0, TAU), d.real(-1.4, 1.4)]), n = d.int(9, 14), every = d.int(3, 5), top = 1 + w.reduce((s, x) => s + x[1], 0); return range(n).map(k => { const f = (k + 1) / n; return curve(around(90, t => polar(44 / top * f * (1 + w.reduce((s, [m, h, p, q]) => s + h * Math.cos(m * t + p + q * (1 - f) * 2), 0)), t)), k % every ? a : b, k % every ? 1.1 : 2.4, true); }).join(''); },
+  // points on a circle joined by arcs that meet it squarely
+  (d, a, b) => { const n = d.int(9, 18), turn = d.real(0, TAU), far = d.int(2, Math.floor(n / 2) - 1), also = d.int(1, 3); let o = `<circle cx="50" cy="50" r="43" stroke="${a}" stroke-width="2.4"/>`; const arc = (i, j, c, w) => { const g = Math.PI * Math.abs(j - i) / n; const P = polar(43, turn + TAU * i / n), Q = polar(43, turn + TAU * j / n); if (g >= Math.PI / 2 - .01) return seg(P, Q, c, w); const r = 43 * Math.tan(g); return `<path d="M${pts([P])}A${f1(r)} ${f1(r)} 0 0 0 ${pts([Q])}" stroke="${c}" stroke-width="${w}"/>`; }; for (let i = 0; i < n; i++) { o += arc(i, i + far, a, 1.3); if (also !== far) o += arc(i, i + also, b, 1.3); } return o + range(n).map(k => dotAt(polar(43, turn + TAU * k / n), 2.4, b)).join(''); },
+  // a triangle cut into triangles, with some left out
+  (d, a, b) => { const up = d.pick([-90, 90, 30, -30]), keep = d.real(.66, 1), mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], cut = (t, k) => { if (!k) return curve(t, d.next() < .3 ? b : a, 1.3, true); const [p, q, r] = t, x = mid(p, q), y = mid(q, r), z = mid(r, p); return [[p, x, z], [x, q, y], [z, y, r]].map(u => k < 3 && d.next() > keep ? curve(u, b, 2, true) : cut(u, k - 1)).join(''); }; return cut(ring(3, 47, 50, up === 90 ? 40 : up === -90 ? 60 : 50, up), 4); },
+  // circles drawn round a globe
+  (d, a, b) => { const n = d.int(9, 16), t0 = d.real(0, Math.PI), flat = d.real(.12, .5), mode = d.pick([0, 1]); return range(n).map(k => { const t = mode ? t0 + Math.PI * k / n : t0, y = mode ? 0 : -1 + 2 * (k + .5) / n, w = mode ? 1 : Math.sqrt(1 - y * y), f = mode ? Math.abs(Math.cos(Math.PI * k / n)) * .9 + .05 : flat; return curve(around(60, u => { const X = 43 * w * Math.cos(u), Y = 43 * (w * f * Math.sin(u) + y * Math.sqrt(1 - flat * flat)); return [50 + X * Math.cos(t) - Y * Math.sin(t), 50 + X * Math.sin(t) + Y * Math.cos(t)]; }), k % 3 ? a : b, 1.2, true); }).join('') + `<circle cx="50" cy="50" r="43" stroke="${b}" stroke-width="2.4"/>`; },
+  // threads stretched between two loops
+  (d, a, b) => { const n = d.int(60, 96), p = d.int(1, 4), q = d.int(2, 6), s = d.real(0, TAU), in_ = d.real(8, 24), wob = d.real(0, 9), lag = d.pick([0, 1, 2, -1, -2]); return around(n, (t, k) => seg(polar(43 - wob + wob * Math.cos(q * t), t), polar(in_ + wob * .5 * Math.sin(p * t), t * (1 + lag) + s), k % 4 ? a : b, .9)).join('') + curve(around(120, t => polar(43 - wob + wob * Math.cos(q * t), t)), b, 2, true); },
+  // a net with a weight on it
+  (d, a, b) => { const n = d.int(9, 13), c = polar(d.real(0, 18), d.real(0, TAU)), pull = d.real(7, 14) * d.pick([-1, 1, 1]), wide = d.real(12, 20), t = d.pick([0, 0, Math.PI / 4]), R = t ? 33 : 42, at = (x, y) => { let X = 50 + x * Math.cos(t) - y * Math.sin(t), Y = 50 + x * Math.sin(t) + y * Math.cos(t); const u = c[0] - X, v = c[1] - Y, r = Math.hypot(u, v) || 1, m = Math.min(pull, r * .85) * Math.exp(-r * r / (2 * wide * wide)) * (r / wide) * 1.6; return [X + u / r * m, Y + v / r * m]; }; return range(n).map(k => { const y = -R + 2 * R * k / (n - 1); return curve(range(41).map(i => at(-R + R * i / 20, y)), a, 1.2) + curve(range(41).map(i => at(y, -R + R * i / 20)), b, 1.2); }).join(''); }];
+const grown = new Map();
+function grow(name) {
+  const key = String(name).trim().toLowerCase().replace(/\s+/g, ' '); if (grown.has(key)) return grown.get(key);
+  const d = dice(key), art = GROW[Math.floor(d.next() * GROW.length)](d, 'A', 'B'); if (grown.size > 400) grown.clear(); grown.set(key, art); return art;
+}
 function coverNo(id) {
   const i = R[id]; if (Number.isInteger(i.cover)) return i.cover;
   const l = Object.entries(R).filter(([, r]) => r.t === 'item' && r.sec === i.sec).sort((a, b) => (a[1].order || 0) - (b[1].order || 0) || (a[0] < b[0] ? -1 : 1));
   return l.findIndex(([k]) => k === id) + { project: 0, paper: 23, prep: 46 }[R[i.sec]?.kind || 'project'];
 }
-const inks = id => { const t = photoOf(id) && /^#[0-9a-f]{6},#[0-9a-f]{6}$/.test(R[id].tone || '') ? R[id].tone.split(',') : null; if (t) return [t[0], '#fff', '#fff', ...t]; const n = coverNo(id); return INKS[(n + 3 * Math.floor(n / 10)) % 10]; };
+const inks = id => { const t = photoOf(id) && /^#[0-9a-f]{6},#[0-9a-f]{6}$/.test(R[id].tone || '') ? R[id].tone.split(',') : null; if (t) return [t[0], '#fff', '#fff', ...t]; return ownInks(id); };
+const ownInks = id => /^#[0-9a-f]{6}$/i.test(R[id].ink || '') ? tint(R[id].ink) : INKS[hueNo(id)];
+function tint(hex) {   // any color, as the pair the covers need: a deep one to fill with and a light one to draw with
+  const [r, g, b] = [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), L = (hi + lo) / 2, c = hi - lo;
+  const s = c ? c / (1 - Math.abs(2 * L - 1)) : 0, H = !c ? 0 : hi === r ? ((g - b) / c + 6) % 6 : hi === g ? (b - r) / c + 2 : (r - g) / c + 4;
+  const at = (sat, l) => '#' + [0, 8, 4].map(n => { const k = (n + H * 2) % 12; return Math.round(255 * (l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }).join('');
+  const deep = at(Math.min(s, .82), Math.min(.44, Math.max(.27, L))), light = at(s, Math.min(.82, Math.max(.72, L)));
+  return [hex, '#fff', '#fff', deep, light];
+}
+function hueNo(id) { if (INKS[R[id].hue]) return R[id].hue; const n = coverNo(id); return (n + 3 * Math.floor(n / 10)) % 10; }
+// what to draw: a pattern you picked (seed), one of the ten fixed drawings (cover), or the pattern of its own name
+const artOf = i => i.seed ? grow(i.seed) : Number.isInteger(i.cover) ? DRAW[i.cover % 10]('A', 'B') : grow(i.title || 'Untitled');
 // Covers are clear panes like the rest of the page: fine lines, and the project's colour only as a faint glow behind them
 let glassNo = 0;
 function cover(id, cls = '') {
   const pic = photoOf(id);
   if (pic) return h('span.cover.photo', { class: cls, style: `--light:${inks(id)[4]};--deep:${inks(id)[3]}`, 'aria-hidden': 'true' }, h('img', { src: pic, alt: '', draggable: 'false' }));
-  const n = coverNo(id) % 10, [, , , deep, light] = inks(id), k = 'g' + ++glassNo, thumb = cls.includes('th'), s = h('span.cover', { class: cls, style: `--light:${light};--deep:${deep}`, 'aria-hidden': 'true' });
+  return pane(artOf(R[id]), inks(id), cls);
+}
+function pane(drawing, [, , , deep, light], cls = '') {
+  const k = 'g' + ++glassNo, thumb = cls.includes('th'), s = h('span.cover', { class: cls, style: `--light:${light};--deep:${deep}`, 'aria-hidden': 'true' });
   const line = thumb ? 1.15 : .42, dot = thumb ? 1 : .68;   // small covers need heavier lines to stay readable
-  const art = DRAW[n]('A', 'B')
-    .replace(/stroke-width="([\d.]+)"/g, (_, w) => `stroke-width="${Math.max(thumb ? 1.6 : .55, w * line).toFixed(2)}"`)
+  const art = drawing
+    .replace(/stroke-width="([\d.]+)"/g, (_, w) => `stroke-width="${Math.max(thumb ? 1.15 : .55, w * line).toFixed(2)}"`)
     .replace(/(<circle[^>]*? r=")([\d.]+)("[^>]*? fill=)/g, (_, x, r, y) => x + (r * dot).toFixed(2) + y)
     .replace(/fill="([AB])"\/?>/g, (m, c, at, all) => all.lastIndexOf('<path', at) > all.lastIndexOf('<circle', at) ? `style="fill:var(--c${c});fill-opacity:.16;stroke:var(--c${c})" stroke-width="${thumb ? 2 : .8}"/>` : `style="fill:var(--c${c})"/>`)
     .replace(/fill="([AB])" opacity/g, `style="fill:var(--c$1);fill-opacity:.2;stroke:var(--c$1)" stroke-width="${thumb ? 2 : .8}" opacity`)
@@ -350,7 +437,7 @@ const THEMES = {
   signal:   { name: 'Signal', mode: 'light', blobs: ['#e30613', '#141414'], view: ['#ffffff', '#111111'] },
   page:     { name: 'Black on white', mode: 'light', blobs: ['#2a2a2a', '#8a8a8a'], view: ['#ffffff', '#000000'] },
   porcelain:{ name: 'Porcelain', mode: 'light', blobs: ['#4c5fe0', '#e07a9a'], view: ['#e6eaf1', '#232a3b'] } };
-const LOOK = { style: 'glass', theme: 'aurora', mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, font: 'auto', size: 100, corners: 'auto', covers: 100, button: '', icon: 'pentagon', css: '' };
+const LOOK = { style: 'glass', theme: 'aurora', mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, count: 6, font: 'auto', size: 100, corners: 'auto', covers: 100, button: '', icon: 'pentagon', css: '' };
 const ICONS = { pentagon: 'Pentagon', blobs: 'Blobs', tick: 'Tick', tiles: 'Tiles', arcs: 'Arcs', letter: 'Letter', glass: 'Glass' };
 /* The look belongs to this device and is not synced. Earlier versions shared it inside the data as a record called "look";
    a device without its own look yet starts from that one, once. */
@@ -400,7 +487,8 @@ function applyLook() {
   const font = { geist: 'Geist,sans-serif', system: 'system-ui,sans-serif', serif: '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif', mono: 'ui-monospace,"Cascadia Code",Menlo,Consolas,monospace' }[l.font];
   if (font) css.push(`:root:root body{font-family:${font}}:root:root :is(h1,h2,.next,.big,.brand){font-family:inherit}`);
   if (l.bg === 'plain') css.push('#amb i{display:none}');
-  blobs.forEach(b => { b.updatePlaybackRate(num(l.speed, 25, 400) / 100); l.still || l.bg === 'plain' || l.style !== 'glass' ? b.pause() : b.playState !== 'running' && b.play(); });
+  const count = Math.min(9, Math.max(2, Number(l.count) || 6)); document.querySelectorAll('#amb i').forEach((e, k) => { e.hidden = k >= count; });
+  blobs.forEach((b, k) => { b.updatePlaybackRate(num(l.speed, 25, 400) / 100); k >= count || l.still || l.bg === 'plain' || l.style !== 'glass' ? b.pause() : b.playState !== 'running' && b.play(); });
   if (l.corners === 'square') css.push('.cover,.cover.th,.panel,.nextup,.hero,.facts,.row,.chip,.btn,.find,nav a,nav button,.field-btn,.pop,.pop button,.seg,.seg button,.donext,.iconpick,.themepick,.themepick .mini-view,.code,kbd,.arrows button,.x,dialog,select,input,.tile.first .pict{border-radius:0!important}');
   if (l.corners === 'round') css.push('.cover{border-radius:20px!important}.cover.th{border-radius:10px!important}.panel,.nextup,.hero,.facts,dialog{border-radius:28px!important}.row{border-radius:16px!important}.chip,.btn,.field-btn,nav a,nav button{border-radius:99px!important}');
   const b = hexOk(l.button);
@@ -417,7 +505,7 @@ function drawNav() {
   const secs = sections(), recent = all('item', i => alive(i.sec) && R[i.sec].kind === 'project' && i.status === 'active').sort((a, b) => (b.touched || 0) - (a.touched || 0)).slice(0, 5);
   $('#nav').replaceChildren(
     h('div.brand', {}, h('img', { src: `icons/${iconName()}.svg`, alt: '', width: 28, height: 28 }), 'Slate'),
-    link('#now', 'now', 'Home'),
+    link('#now', 'now', 'Home'), link('#week', 'week', 'Week'), link('#did', 'tick', 'What I did'),
     ...secs.map(s => link('#s/' + s.id, s.kind, s.name, items(s.id).filter(i => !['done', 'paused', 'read'].includes(i.status)).length)),
     h('button', { onclick: () => sectionDialog() }, icon('plus', 19), 'New section'),
     recent.length ? h('div.recent', {}, h('p', {}, 'Recent'), recent.map(i => h('a', { href: '#i/' + i.id, class: 'mini', style: `--light:${inks(i.id)[4]};--deep:${inks(i.id)[3]}`, 'aria-current': cur === '#i/' + i.id ? 'page' : null, onclick: () => menu(false) }, h('span.pip'), h('span.name', {}, i.title)))) : '',
@@ -444,6 +532,10 @@ const topbar = () => h('div.topbar', {}, h('button.round', { 'aria-label': 'Back
 const TIMES = [[30, '30 minutes'], [120, '2 hours'], [480, 'Full day']], ANY = 1e6;
 let have = LS.get('time') || 120;
 const queue = id => entries('next:' + id);
+const lead = id => ({ text: R[id].next || '', time: R[id].time ?? null, due: R[id].nextDue || '' });   // the next step, in the shape of the entries behind it
+const setLead = (id, s) => set(id, { next: s?.text || '', time: s?.time ?? null, nextDue: s?.due || '' });
+const behind = (item, s, more) => add({ t: 'entry', group: 'next:' + item, item, text: s.text, time: s.time ?? null, due: s.due || '', ...more });
+const nearest = i => [i.due, i.next && i.nextDue].filter(Boolean).sort()[0];   // the project's own deadline or that of its next step
 /* A project can be kept for certain days of the week: item.days holds their numbers, such as "135" for Monday, Wednesday
    and Friday. With no days set it shows every day. Home leaves the others out, except for anything with a deadline close by. */
 const WEEK0 = (() => { try { const l = new Intl.Locale(navigator.language), w = l.getWeekInfo?.() || l.weekInfo; return w ? w.firstDay % 7 : 1; } catch { return 1; } })();
@@ -451,26 +543,26 @@ const WEEK = [0, 1, 2, 3, 4, 5, 6].map(k => (WEEK0 + k) % 7), dayName = (d, week
 const daysOf = i => WEEK.filter(d => String(i.days || '').includes(d));
 const daysText = i => { const l = daysOf(i), s = [...l].sort().join(''); return !l.length ? 'Every day' : s === '12345' ? 'Weekdays' : s === '06' ? 'Weekends' : l.map(d => dayName(d, l.length > 2 ? 'short' : 'long')).join(l.length > 2 ? ', ' : ' and '); };
 const pulledIn = () => { const p = LS.get('pulled'); return p?.on === iso(new Date()) ? p.ids : []; };   // projects you chose to see today anyway, on this device
-const forToday = i => { const l = daysOf(i); return !l.length || l.includes(new Date().getDay()) || pulledIn().includes(i.id); };
+const forToday = i => { const l = daysOf(i); return !l.length || l.includes(new Date().getDay()) || pulledIn().includes(i.id) || !!(i.next && i.nextDue && daysTo(i.nextDue) <= 3); };
 const workable = i => i.status === 'active' && alive(i.sec) && R[i.sec].kind !== 'paper' && forToday(i);
 function dayPicker(id) {
   return h('div.dayrow', {}, h('div.daypick', { role: 'group', 'aria-label': 'Days to show this on Home' }, WEEK.map(d => { const on = daysOf(R[id]).includes(d); return h('button', { 'data-key': 'day' + d, 'aria-pressed': String(on), 'aria-label': dayName(d), title: dayName(d),
     onclick: () => { const l = daysOf(R[id]), n = (on ? l.filter(x => x !== d) : [...l, d]).sort().join(''); set(id, { days: n.length === 7 ? '' : n }, false); render('day' + d); } }, dayName(d, 'short').slice(0, 2)); })), h('span', {}, daysText(R[id])));
 }
 function candidates() {
-  const list = all('item', workable), urgent = i => i.due && daysTo(i.due) <= 7 ? 0 : 1;
+  const list = all('item', workable), urgent = i => nearest(i) && daysTo(nearest(i)) <= 7 ? 0 : 1;
   // what is due soon comes first, then the longest step that fits, then the project left alone the longest
   const fits = list.filter(i => i.next && !i.wait && (i.time || 0) <= have)
-    .sort((a, b) => urgent(a) - urgent(b) || (urgent(a) ? 0 : a.due < b.due ? -1 : 1) || (b.time || 0) - (a.time || 0) || (a.touched || 0) - (b.touched || 0));
+    .sort((a, b) => urgent(a) - urgent(b) || (urgent(a) ? 0 : nearest(a) < nearest(b) ? -1 : nearest(a) > nearest(b) ? 1 : 0) || (b.time || 0) - (a.time || 0) || (a.touched || 0) - (b.touched || 0));
   return { list, fits };
 }
 const current = () => candidates().fits[0]?.id || null;
 function addStep(id, text, time = null) {   // the first one becomes the next step, later ones line up behind it
-  if (!R[id].next && !queue(id).length) set(id, { next: text, time }); else add({ t: 'entry', group: 'next:' + id, item: id, text, time });
+  if (!R[id].next && !queue(id).length) setLead(id, { text, time }); else behind(id, { text, time });
 }
 function promote(id) {   // the step after this one moves up
   const q = queue(id)[0]; if (!q) return null;
-  set(id, { next: q.text, time: q.time ?? null }); set(q.id, { del: true }); return q;
+  setLead(id, q); set(q.id, { del: true }); return q;
 }
 /* On the page all steps are one list. The first is stored on the project itself and the others as entries, so when
    another step takes first place their contents change places. order: the ids from top to bottom, the project's own id
@@ -480,29 +572,30 @@ function orderSteps(item, order, id) {
   if (k === 0) { if (id !== item) { const n = order.indexOf(id); reorder(id, n > 1 ? order[n - 1] : null, order[n + 1] ?? null); } return id; }
   const top = order[0], q = R[top], a = k > 1 ? R[order[k - 1]].order : null, b = R[order[k + 1]]?.order ?? null;
   const place = a == null && b == null ? q.order : a == null ? b - 1000 : b == null ? a + 1000 : (a + b) / 2;
-  const down = add({ t: 'entry', group: 'next:' + item, item, text: R[item].next, time: R[item].time ?? null, order: place });
-  set(item, { next: q.text, time: q.time ?? null }); set(top, { del: true });
+  const down = behind(item, lead(item), { order: place });
+  setLead(item, q); set(top, { del: true });
   return id === item ? down : id === top ? item : id;
 }
 function dropStep(id) {   // delete the next step: the one behind it moves up
-  const old = { next: R[id].next, time: R[id].time ?? null }; set(id, { next: '', time: null });
-  const q = promote(id); render(); toast('Step deleted', 'Undo', () => { if (q) set(q.id, { del: false }); set(id, old); render(); });
+  const old = lead(id); setLead(id, null);
+  const q = promote(id); render(); toast('Step deleted', 'Undo', () => { if (q) set(q.id, { del: false }); setLead(id, old); render(); });
 }
 function firstStep(id) {
   const i = R[id], e = { id, text: i.next || '' };
-  const text = h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => { if (!v && promote(id)) setTimeout(() => render(), 150); } }));
-  const more = h('button.x.more', { 'data-key': 'mo' + id, 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [['Add a link', () => linkDialog(id, 'next')], ['Move down', () => nudge(id, 1)], ['Delete', () => dropStep(id)]]) }, icon('dots', 18));
-  const row = h('div.ent.one', { 'data-id': id, 'data-step': id }, h('span.no', { 'aria-hidden': 'true' }), text,
+  const text = h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => { if (v) return; if (!promote(id)) setLead(id, null); setTimeout(() => render(), 150); } }));
+  const setDue = x => { set(id, { nextDue: x }); render('mo' + id); };
+  const more = h('button.x.more', { 'data-key': 'mo' + id, 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [[i.nextDue ? 'Change the deadline' : 'Set a deadline', () => calendarPop(more, i.nextDue, setDue, true)], ['Add a link', () => linkDialog(id, 'next')], ['Move down', () => nudge(id, 1)], ['Delete', () => dropStep(id)]]) }, icon('dots', 18));
+  const row = h('div.ent.one', { 'data-id': id, 'data-step': id }, h('span.no', { 'aria-hidden': 'true' }), i.next && i.nextDue ? h('div.enttext', {}, text, h('div.tags', {}, dueButton(i.nextDue, setDue))) : text,
     i.next ? [h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done'), timeTag(id),
-      h('div.tools', {}, grip(e, () => row), h('button.x.del', { 'aria-label': 'Delete: ' + e.text, onclick: () => dropStep(id) }, icon('close', 16)), more)] : null);
+      h('div.tools', {}, grip(e, () => row), more)] : null);
   return row;
 }
 function finish(id) {
   if (!id || !R[id].next) return;
-  const old = { next: R[id].next, time: R[id].time ?? null }, log = add({ t: 'log', item: id, text: old.next });
-  set(id, { next: '', time: null }); const q = promote(id); render();
+  const old = lead(id), log = add({ t: 'log', item: id, text: old.text });
+  setLead(id, null); const q = promote(id); render();
   if (!q) return askNext(id, 'Done. What comes next?');
-  toast('Done. The next one is up', 'Undo', () => { set(log, { del: true }); set(q.id, { del: false }); set(id, old); render(); });
+  toast('Done. The next one is up', 'Undo', () => { set(log, { del: true }); set(q.id, { del: false }); setLead(id, old); render(); });
 }
 function timeTag(id) {   // works for a project's next step and for the steps behind it
   const v = R[id].time, name = TIMES.find(([t]) => t === v)?.[1];
@@ -646,10 +739,10 @@ function repeatRow(e) {
 function repeatPanel() {
   const l = repeats(), soon = l.filter(e => daysTo(e.due) <= 7), later = l.filter(e => daysTo(e.due) > 7), now = l.filter(e => daysTo(e.due) <= 0).length;
   const ideas = [['Check arXiv', 'weekday'], ['Group meeting', 'week'], ['Back up my notebooks', 'month']];
-  return h('section.panel.todos.repeats', {}, h('div.gh', {}, h('h2', {}, 'Reminders'), now ? h('span.n', {}, now + ' due') : null),
-    !l.length ? [h('p.sub', { style: 'margin-bottom:.625rem' }, 'For things that come back, such as:'), h('div.chips', {}, ideas.map(([t, every]) => h('button.chip', { onclick: () => repeatDialog(null, { text: t, every }) }, t)))] : null,
+  return h('section.panel.todos.repeats', { class: isFolded('rem') ? 'shut' : '' }, h('div.gh', {}, h('h2', {}, 'Reminders'), now ? h('span.n', {}, now + ' due') : null, foldButton('rem', 'Reminders')),
+    isFolded('rem') ? null : [!l.length ? [h('p.sub', { style: 'margin-bottom:.625rem' }, 'For things that come back, such as:'), h('div.chips', {}, ideas.map(([t, every]) => h('button.chip', { onclick: () => repeatDialog(null, { text: t, every }) }, t)))] : null,
     soon.map(repeatRow), later.length ? h('details', { open: !soon.length }, h('summary', {}, `${later.length} later`), later.map(repeatRow)) : null,
-    h('button.addrep', { 'data-key': 'addrep', onclick: () => repeatDialog() }, icon('plus'), 'Add a reminder'));
+    h('button.addrep', { 'data-key': 'addrep', onclick: () => repeatDialog() }, icon('plus'), 'Add a reminder')]);
 }
 // the installed app shows how many are due on its icon, where the system supports it
 function badge() { const n = repeats().filter(e => daysTo(e.due) <= 0).length; try { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); } catch {} }
@@ -667,13 +760,97 @@ function tile(i) {
   return h('article.tile', {}, h('div.pict', {}, cover(i.id)), h('a', { href: '#i/' + i.id }, rich(i.title, true)), h('p', {}, showDue(i) ? dueTag(i) : i.wait ? 'Waiting on ' + i.wait : i.next ? rich(i.next) : i.authors || 'Last touched ' + ago(i.touched || i.m)));
 }
 const scrolls = {};
-function shelf(title, list, extra, href) {
+function shelf(title, list, extra, href, fold) {
   const strip = h('div.strip', { onscroll: () => { scrolls[title] = strip.scrollLeft; } }, extra, list.map(tile)), move = d => strip.scrollBy({ left: d * strip.clientWidth * .85, behavior: 'smooth' });
   requestAnimationFrame(() => { strip.scrollLeft = scrolls[title] || 0; arrows.hidden = strip.scrollWidth <= strip.clientWidth + 4; });
   const arrows = h('div.arrows', {}, h('button.round', { 'aria-label': 'Scroll back: ' + title, onclick: () => move(-1) }, icon('back', 18)), h('button.round', { 'aria-label': 'Scroll on: ' + title, onclick: () => move(1) }, icon('fwd', 18)));
-  return h('section.shelf', {}, h('div.bh', {}, h('h2', {}, href ? h('a', { href }, title) : title), arrows), strip);
+  return h('section.shelf', {}, h('div.bh', {}, h('h2', {}, href ? h('a', { href }, title) : title), arrows, fold), strip);
 }
-const block = (title, sub, ...kids) => h('section.shelf', {}, h('div.bh', {}, h('h2', {}, title), sub ? h('span', {}, sub) : null), kids);
+/* The parts of Home can be folded or, in Settings, hidden. Like the look, this is kept per device. Project covers start
+   folded, since the list of steps already shows the projects. */
+const homeParts = () => [['todo', 'To-dos'], ['rem', 'Reminders'], ...sections().map(s => ['s' + s.id, s.name, s.kind === 'project']), ['due', 'Coming up'], ['wait', 'Waiting on others'], ['quiet', 'Gone quiet']];
+const homeSet = (kind, key, v) => { const o = LS.get('home') || {}; LS.set('home', { ...o, [kind]: { ...o[kind], [key]: v } }); };
+const isHidden = key => !!LS.get('home')?.hide?.[key], isFolded = key => LS.get('home')?.fold?.[key] ?? !!homeParts().find(p => p[0] === key)?.[2];
+const foldButton = (key, name) => h('button.x.foldbtn', { 'data-key': 'fold' + key, 'aria-expanded': String(!isFolded(key)), 'aria-label': (isFolded(key) ? 'Unfold ' : 'Fold ') + name, title: isFolded(key) ? 'Unfold' : 'Fold', onclick: () => { homeSet('fold', key, !isFolded(key)); render('fold' + key); } }, icon(isFolded(key) ? 'down' : 'up', 17));
+function part(key, name, n, href, build) {   // one part of Home: hidden, folded to its heading, or in full
+  if (isHidden(key)) return null;
+  const b = foldButton(key, name);
+  return isFolded(key) ? h('section.shelf.shut', {}, h('div.bh', {}, h('h2', {}, href ? h('a', { href }, name) : name), h('span', {}, n), b)) : build(b);
+}
+const isFoldBtn = k => k?.classList?.contains('foldbtn');
+const block = (title, sub, ...kids) => h('section.shelf', {}, h('div.bh', {}, h('h2', {}, title), sub ? h('span', {}, sub) : null, kids.filter(isFoldBtn)), kids.filter(k => !isFoldBtn(k)));
+
+// ---------- what I did ----------
+const weekOf = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() - WEEK0 + 7) % 7); return d.getTime(); };
+let weeksShown = 4;
+function didWeeks() {   // [{ start, groups: [[title, id, [{ text, at }]]] }], the newest week first
+  const lines = [...all('log', l => alive(l.item)).map(l => ({ item: l.item, text: l.text, at: l.order })),
+    ...all('entry', e => e.done && e.doneAt).map(e => ({ item: alive(e.group) ? R[e.group].item : null, own: e.group === 'inbox', text: e.text, at: e.doneAt })).filter(x => x.own || (x.item && alive(x.item)))];
+  const weeks = new Map();
+  for (const x of lines.sort((a, b) => a.at - b.at)) { const w = weekOf(x.at), k = x.item || ''; if (!weeks.has(w)) weeks.set(w, new Map()); const g = weeks.get(w); if (!g.has(k)) g.set(k, []); g.get(k).push(x); }
+  return [...weeks].sort((a, b) => b[0] - a[0]).map(([start, g]) => ({ start, groups: [...g].sort((a, b) => !a[0] - !b[0] || b[1].length - a[1].length).map(([id, l]) => [id ? R[id].title : 'Other to-dos', id, l]) }));
+}
+function weekName(start) {
+  const end = new Date(start); end.setDate(end.getDate() + 6); const day = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), last = new Date(weekOf(Date.now())); last.setDate(last.getDate() - 7);
+  const range = day(start) + ' to ' + day(end), name = start === weekOf(Date.now()) ? 'This week' : start === last.getTime() ? 'Last week' : null;
+  return [name || range, name ? range : ''];
+}
+const didText = l => l.map(w => { const [n, r] = weekName(w.start); return n + (r ? ` (${r})` : '') + '\n' + w.groups.map(([t, , x]) => '\n' + plain(t) + '\n' + x.map(y => '- ' + plain(y.text).replace(/\s*\n\s*/g, ' ')).join('\n')).join('\n'); }).join('\n\n');
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = h('textarea', { value: text, style: 'position:fixed;opacity:0' }); document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); if (!ok) return toast('This browser did not allow copying'); }
+  toast('Copied');
+}
+function didView() {
+  const weeks = didWeeks(), shown = weeks.slice(0, weeksShown);
+  return [h('div.head', {}, h('h1', {}, 'What I did'), shown.length > 1 ? h('button.btn', { onclick: () => copyText(didText(shown)) }, `Copy all ${shown.length} weeks`) : null),
+    !weeks.length ? h('p.empty-note', {}, 'Finished steps and to-dos are listed here week by week, ready to copy for a meeting or a report. Tick something off and it shows up.') : null,
+    shown.map(w => { const [name, range] = weekName(w.start); return h('section.shelf.did', {}, h('div.bh', {}, h('h2', {}, name), range ? h('span', {}, range) : null, h('button.btn', { 'aria-label': 'Copy ' + name, onclick: () => copyText(didText([w])) }, 'Copy')),
+      h('div.didlist', {}, w.groups.map(([title, id, l]) => h('div.didone', {}, h('h3', {}, id ? h('a', { href: '#i/' + id }, rich(title, true)) : title),
+        h('ul', {}, l.map(x => h('li', {}, h('span', {}, rich(x.text)), h('time', {}, new Date(x.at).toLocaleDateString(undefined, { weekday: 'short' }))))))))); }),
+    weeks.length > shown.length ? h('button.btn.older', { 'data-key': 'older', onclick: () => { weeksShown += 8; render('older'); } }, 'Show earlier weeks') : null];
+}
+
+// ---------- the week ----------
+function planDays(id, l) {
+  const old = R[id].days || '', n = [...new Set(l)].sort().join(''); if (n === [...old].sort().join('')) return render();
+  set(id, { days: n.length === 7 ? '' : n }, false); render();
+  toast(plain(R[id].title) + ': ' + daysText(R[id]).replace(/^(Every|Weekdays|Weekends)/, s => s.toLowerCase()), 'Undo', () => { set(id, { days: old }, false); render(); });
+}
+function weekCard(i, day) {   // day: the column it is in, or null in the row of all projects
+  const l = daysOf(i), without = l.filter(d => d !== day);
+  const name = h('button.wname', { 'data-key': `w${day ?? 'all'}${i.id}`, 'aria-haspopup': 'menu', 'aria-label': `${i.title}: ${daysText(i)}. Choose days`, onclick: () => { if (card.dataset.moved) return; menuPop(name, [...WEEK.map(d => [dayName(d), () => planDays(i.id, l.includes(d) ? l.filter(x => x !== d) : [...l, d]), l.includes(d)]), ['Every day', () => planDays(i.id, []), !l.length], ['Open the project', () => go('#i/' + i.id)]]); } },
+    h('span', {}, rich(i.title, true)), day == null ? h('small', {}, daysText(i)) : null);
+  const card = h('div.wcard', { style: `--light:${inks(i.id)[4]};--deep:${inks(i.id)[3]}`, onpointerdown: e => { if (e.button || e.target.closest('.del') || (e.pointerType !== 'mouse' && !e.target.closest('.grip'))) return; carry(e, card, i, day); } },
+    h('span.pip'), name, day == null ? null : h('button.x.del', { 'aria-label': `Take ${i.title} off ${dayName(day)}`, title: 'Remove from this day', onclick: () => planDays(i.id, without) }, icon('close', 15)), h('span.x.grip', { 'aria-hidden': 'true' }, icon('grip', 15)));
+  return card;
+}
+function carry(e, card, i, day) {   // drag a project onto a day
+  const x0 = e.clientX, y0 = e.clientY, b = card.getBoundingClientRect(); let ghost = null, over = null, at = null, timer = 0;
+  if (e.pointerType !== 'mouse') e.preventDefault();
+  const mark = el => { if (el === over) return; over?.classList.remove('over'); over = el; over?.classList.add('over'); };
+  const look = () => mark(document.elementFromPoint(at.clientX, at.clientY)?.closest('[data-drop]') || null);
+  const move = m => {
+    if (!ghost) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return; dragging = true; ghost = card.cloneNode(true); ghost.classList.add('ghost'); ghost.style.width = b.width + 'px'; $('#main').append(ghost); card.classList.add('held'); card.dataset.moved = '1';
+      timer = setInterval(() => { const s = at.clientY < 70 ? -9 : at.clientY > innerHeight - 90 ? 9 : 0; if (s) { scrollBy(0, s); look(); } }, 16); }
+    at = m; ghost.style.left = b.left + m.clientX - x0 + 'px'; ghost.style.top = b.top + m.clientY - y0 + 'px'; look();
+  };
+  const stop = ev => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop); clearInterval(timer);
+    if (!ghost) return;
+    dragging = false; ghost.remove(); card.classList.remove('held'); setTimeout(() => { delete card.dataset.moved; });
+    const to = ev.type === 'pointerup' ? over?.dataset.drop : null; mark(null); if (to == null) return pending ? render() : null;
+    const l = daysOf(R[i.id]).filter(d => d !== day); planDays(i.id, to === 'all' ? l : [...l, Number(to)]);
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
+}
+function weekView() {
+  const l = all('item', i => i.status === 'active' && alive(i.sec) && R[i.sec].kind !== 'paper').sort((a, b) => (b.touched || 0) - (a.touched || 0)), today = new Date().getDay();
+  return [h('div.head', {}, h('h1', {}, 'Week')),
+    !l.length ? h('p.empty-note', {}, 'Add a project first. Then you can choose here which days Home shows it.') : [
+      h('section.wtray', { 'data-drop': 'all' }, h('p.sub', {}, 'Drag a project onto each day you want to work on it, or press it to choose. Projects with no days show every day.'), h('div.wcards', {}, l.map(i => weekCard(i, null)))),
+      h('div.week', {}, WEEK.map(d => { const on = l.filter(i => daysOf(i).includes(d)); return h('section.wday', { 'data-drop': d, class: d === today ? 'today' : '' }, h('h2', {}, dayName(d), d === today ? h('small', {}, 'Today') : null), h('div.wcards', {}, on.map(i => weekCard(i, d)))); }))]];
+}
 
 // ---------- home ----------
 function nowView() {
@@ -682,14 +859,18 @@ function nowView() {
   const rank = e => e.done ? 9e3 : e.due && daysTo(e.due) <= 3 ? daysTo(e.due) - 1e5 : e.star ? 0 : 1;   // due soon, then priorities, then the rest in your own order
   const jobs = [...hot, ...inbox.map(e => ({ e }))].sort((a, b) => rank(a.e) - rank(b.e));
   const suits = e => e.done || !e.time || e.time <= have, tooLong = jobs.filter(x => !suits(x.e)).length;
-  const due = all('item', i => i.due && alive(i.sec) && open(i) && daysTo(i.due) <= 30).sort((a, b) => a.due < b.due ? -1 : 1);
+  const near = d => d && daysTo(d) <= 30, live = id => alive(id) && alive(R[id].sec) && open(R[id]);
+  const due = [...all('item', i => near(i.due)).filter(i => live(i.id)).map(i => ({ d: i.due, i, text: i.title, sub: i.authors || i.next || '' })),
+    ...all('item', i => i.next && near(i.nextDue)).filter(i => live(i.id)).map(i => ({ d: i.nextDue, i, text: i.next, sub: i.title })),
+    ...all('entry', e => !e.done && near(e.due)).map(e => ({ e, id: /^next:/.test(e.group) ? e.item : alive(e.group) ? R[e.group].item : null })).filter(x => x.id && live(x.id)).map(({ e, id }) => ({ d: e.due, i: { id, ...R[id] }, text: e.text, sub: R[id].title }))]
+    .sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
   const waiting = list.filter(i => i.wait), stale = list.filter(i => !i.wait && Date.now() - (i.touched || 0) > 21 * DAY).sort((a, b) => a.touched - b.touched);
   const time = h('div.seg', { role: 'group', 'aria-label': 'How long do you have?' }, [[30, '30 min'], [120, '2 hours'], [480, 'Full day'], [ANY, 'Any time']].map(([v, name]) => h('button', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; LS.set('time', v); render('t' + v); } }, name)));
   const ready = list.filter(i => i.next && !i.wait), none = list.filter(i => !i.next && !i.wait).sort((a, b) => (b.touched || 0) - (a.touched || 0));
   const line = i => { const after = queue(i.id).length, tick = h('input', { type: 'checkbox', 'data-key': 'fin' + i.id, 'aria-label': 'Done: ' + plain(i.next), onchange: () => finish(i.id) });
     return h('li.job', { style: `--light:${inks(i.id)[4]};--deep:${inks(i.id)[3]}` }, tick, h('a.jobpic', { href: '#i/' + i.id, tabindex: -1, 'aria-hidden': 'true' }, cover(i.id, 'th')),
       h('div.jobtext', {}, h('div.what', {}, rich(i.next).filter(Boolean).map(p => p.nodeName === 'A' ? p : h('a', { href: '#i/' + i.id }, p))), h('p.from', {}, h('a', { href: '#i/' + i.id }, rich(i.title, true)), after ? h('span.more-steps', {}, after === 1 ? '1 step after this' : after + ' steps after this') : null)),
-      h('div.jobside', {}, showDue(i) ? dueTag(i) : null, timeTag(i.id))); };
+      h('div.jobside', {}, i.nextDue && nearest(i) === i.nextDue ? h('span', { class: daysTo(i.nextDue) <= 3 ? 'soon' : '' }, dueWords(i.nextDue)) : showDue(i) ? dueTag(i) : null, timeTag(i.id))); };
   const away = all('item', i => i.status === 'active' && alive(i.sec) && R[i.sec].kind !== 'paper' && !forToday(i)).sort(byOrder);
   const longer = ready.length - fits.length;
   const hero = fits.length ? h('section.hero.jobs', {}, h('div.gh', {}, h('h2', {}, have === ANY ? 'Everything you can do' : 'What fits'), h('span.n', {}, fits.length === 1 ? '1 step' : fits.length + ' steps')), h('ul', {}, fits.map(line)),
@@ -702,17 +883,18 @@ function nowView() {
     h('button.btn', { 'aria-label': 'Continue ' + i.title, onclick: () => { set(i.id, {}); render(); } }, 'Continue'),
     h('button.btn', { 'aria-label': 'Set aside ' + i.title, onclick: () => { set(i.id, { status: 'paused' }, false); render(); toast('Set aside', 'Undo', () => { set(i.id, { status: 'active' }, false); render(); }); } }, 'Set aside')])));
   return [h('div.head.home', {}, h('h1', {}, new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })), h('span.sub', {}, 'I have'), time),
-    h('div.first', {}, hero, h('div.sidecol', {}, h('section.panel.todos', {}, h('div.gh', {}, h('h2', {}, 'To-dos'), left ? h('span.n', {}, left + ' left') : null), h('div.scroll', {}, jobs.filter(x => suits(x.e)).map(({ e, i }) => entryRow(e, 'check', null, i))),
+    h('div.first', { class: isHidden('todo') && isHidden('rem') ? 'solo' : '' }, hero, h('div.sidecol', {}, isHidden('todo') ? null : h('section.panel.todos', { class: isFolded('todo') ? 'shut' : '' }, h('div.gh', {}, h('h2', {}, 'To-dos'), left ? h('span.n', {}, left + ' left') : null, foldButton('todo', 'To-dos')), isFolded('todo') ? null : [h('div.scroll', {}, jobs.filter(x => !x.e.done && suits(x.e)).map(({ e, i }) => entryRow(e, 'check', null, i))),
       tooLong ? h('button.longer', { onclick: () => { have = ANY; LS.set('time', ANY); render('t' + ANY); } }, tooLong === 1 ? '1 more needs longer' : tooLong + ' more need longer') : null,
-      addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); })), repeatPanel())),
+      addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); }), finished('inbox', inbox.filter(e => e.done))]), isHidden('rem') ? null : repeatPanel())),
     none.length ? h('details.none', { open: !ready.length }, h('summary', {}, none.length === 1 ? '1 project has no next step' : none.length + ' projects have no next step'), h('ul.rows', {}, none.map(i => row(i, i.stands || 'Last touched ' + ago(i.touched || i.m), [h('button.btn', { 'aria-label': 'Add a step to ' + i.title, onclick: () => askNext(i.id) }, 'Add a step')])))) : null,
     away.length ? h('details.none.away', { open: !list.length }, h('summary', {}, away.length === 1 ? '1 project is for other days' : away.length + ' projects are for other days'), h('ul.rows', {}, away.map(i => row(i, daysText(i), [showDue(i) ? dueTag(i) : null,
       h('button.btn', { 'aria-label': 'Show ' + i.title + ' today', onclick: () => { LS.set('pulled', { on: iso(new Date()), ids: [...pulledIn(), i.id] }); render(); } }, 'Show today')])))) : null,
-    ...sections().map(s => { const all = items(s.id).filter(open), l = all.filter(i => s.kind === 'paper' || forToday(i)).sort((a, b) => (b.touched || 0) - (a.touched || 0)); return l.length || (s.kind === 'project' && !all.length) ? shelf(s.name, l, l.length ? null : h('a.tile.first', { href: '#s/' + s.id }, h('div.pict', {}, icon('plus', 30)), h('span', {}, 'Add a project')), '#s/' + s.id) : null; }),
+    ...sections().map(s => { const all = items(s.id).filter(open), l = all.filter(i => s.kind === 'paper' || forToday(i)).sort((a, b) => (b.touched || 0) - (a.touched || 0)); if (!all.length) return s.kind === 'project' && !isHidden('s' + s.id) ? shelf(s.name, [], h('a.tile.first', { href: '#s/' + s.id }, h('div.pict', {}, icon('plus', 30)), h('span', {}, 'Add a project')), '#s/' + s.id) : null;
+      return l.length ? part('s' + s.id, s.name, l.length, '#s/' + s.id, b => shelf(s.name, l, null, '#s/' + s.id, b)) : null; }),
     h('div.pair', {},
-      due.length ? block('Coming up', null, h('ul.rows', {}, due.map(i => row(i, i.authors || i.next || '')))) : null,
-      waiting.length ? block('Waiting on others', null, h('ul.rows', {}, waiting.map(i => row(i, i.wait, '')))) : null),
-    stale.length ? block('Gone quiet', 'Untouched for over three weeks', quiet(stale.slice(0, 3)), stale.length > 3 ? h('details', {}, h('summary', {}, `${stale.length - 3} more`), quiet(stale.slice(3))) : null) : null];
+      due.length ? part('due', 'Coming up', due.length, null, b => block('Coming up', null, b, h('ul.rows', {}, due.map(x => h('li.row', {}, h('span.pict', {}, emblem(x.i.id)), h('div.t', {}, h('a', { href: '#i/' + x.i.id }, rich(x.text, true)), x.sub ? h('p', {}, rich(x.sub, true)) : null), h('div.side', {}, dueTag({ due: x.d }))))))) : null,
+      waiting.length ? part('wait', 'Waiting on others', waiting.length, null, b => block('Waiting on others', null, b, h('ul.rows', {}, waiting.map(i => row(i, i.wait, ''))))) : null),
+    stale.length ? part('quiet', 'Gone quiet', stale.length, null, b => block('Gone quiet', 'Untouched for over three weeks', b, quiet(stale.slice(0, 3)), stale.length > 3 ? h('details', {}, h('summary', {}, `${stale.length - 3} more`), quiet(stale.slice(3))) : null)) : null];
 }
 
 // ---------- sections ----------
@@ -748,13 +930,13 @@ const missing = () => [h('h1', {}, 'This is no longer here'), h('p.empty-note', 
 
 // ---------- one item ----------
 function toStep(item, id, now) {   // turn a to-do into a step: right now (the current one waits behind it), or after all the others
-  const old = { next: R[item].next || '', time: R[item].time ?? null }, text = R[id].text, takes = R[id].time ?? null, late = R[id].due ? `. Its deadline was ${dueText(R[id].due)}` : ''; let made = null;
-  if (now || !old.next) {
-    if (old.next) { made = add({ t: 'entry', group: 'next:' + item, item, text: old.next, time: old.time }); const first = queue(item).find(e => e.id !== made); if (first) set(made, { order: first.order - 1000 }); }
-    set(item, { next: text, time: takes });
-  } else made = add({ t: 'entry', group: 'next:' + item, item, text, time: takes });
+  const old = lead(item), it = R[id]; let made = null;
+  if (now || !old.text) {
+    if (old.text) { made = behind(item, old); const first = queue(item).find(e => e.id !== made); if (first) set(made, { order: first.order - 1000 }); }
+    setLead(item, it);
+  } else made = behind(item, it);
   set(id, { del: true }); render();
-  toast((now || !old.next ? 'This is now the next step' : 'Added as the last step') + late, 'Undo', () => { if (made) set(made, { del: true }); set(item, old); set(id, { del: false }); render(); });
+  toast(now || !old.text ? 'This is now the next step' : 'Added as the last step', 'Undo', () => { if (made) set(made, { del: true }); setLead(item, old); set(id, { del: false }); render(); });
 }
 function stepMenu(btn, item, id) { R[item].next ? menuPop(btn, [['Do it now', () => toStep(item, id, true)], ['Do it after the other steps', () => toStep(item, id, false)]]) : toStep(item, id, true); }
 function reorder(id, before, after) {   // place an entry between two others
@@ -800,32 +982,35 @@ function grip(e, rowEl) {
       g.addEventListener('pointermove', onMove); g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
     } }, icon('grip', 16));
 }
+const dueWords = d => (daysTo(d) < 0 ? 'Was due ' : 'Due ') + dueText(d).replace(/^(Today|Tomorrow|Yesterday)$/, s => s.toLowerCase());
+const dueButton = (d, pick) => { const b = h('button', { class: daysTo(d) <= 3 ? 'soon' : '', 'aria-label': 'Deadline: ' + dueText(d), onclick: () => calendarPop(b, d, pick, true) }, dueWords(d)); return b; };
 const timeName = v => TIMES.find(([t]) => t === v)?.[1];
 function entryRow(e, kind, item, home) {   // home: the project it belongs to, when a project's to-do is shown on the front page
   const check = kind === 'check', open = check && !e.done;
-  const done = h('input', { type: 'checkbox', checked: !!e.done, 'data-key': 'c' + e.id, 'aria-label': 'Done: ' + e.text, onchange: () => { set(e.id, { done: done.checked }); render('c' + e.id);
-    if (home) toast('Done, in ' + home.title, 'Undo', () => { set(e.id, { done: false }); render(); }); } });
+  const done = h('input', { type: 'checkbox', checked: !!e.done, 'data-key': 'c' + e.id, 'aria-label': 'Done: ' + e.text, onchange: () => { set(e.id, { done: done.checked, doneAt: done.checked ? Date.now() : null }); render('c' + e.id);
+    if (done.checked) toast(home ? 'Done, in ' + plain(home.title) : 'Done', 'Undo', () => { set(e.id, { done: false, doneAt: null }); render(); }); } });
   const can = item && open, del = () => remove(e.id, 'Entry');
   const star = () => { set(e.id, { star: !R[e.id].star }); render('st' + e.id); };
   const setDue = btn => calendarPop(btn, e.due, x => { set(e.id, { due: x }); render('mo' + e.id); }, true);
   const setTime = btn => menuPop(btn, [...TIMES, [null, 'Not sure']].map(([t, n]) => [n, () => { set(e.id, { time: t }); render('mo' + e.id); }, (e.time ?? null) === t]));
   const more = h('button.x.more', { 'data-key': 'mo' + e.id, 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [
-    ...(open ? [[e.star ? 'Remove priority' : 'Make it a priority', star], [e.due ? 'Change the deadline' : 'Set a deadline', () => setDue(more)], ['How long it takes', () => setTime(more)]] : []),
+    ...(open ? [[e.star ? 'Remove priority' : 'Make it a priority', star], [e.due ? 'Change the deadline' : 'Set a deadline', () => setDue(more)], ['How long it takes', () => setTime(more)]] : kind === 'step' ? [[e.due ? 'Change the deadline' : 'Set a deadline', () => setDue(more)]] : []),
     ...(can ? R[item].next ? [['Do it now', () => toStep(item, e.id, true)], ['Do it after the other steps', () => toStep(item, e.id, false)]] : [['Do this next', () => toStep(item, e.id, true)]] : []),
     ...(kind === 'note' ? [] : [['Add a link', () => linkDialog(e.id, 'text')]]),
     ...(home ? [['Open the project', () => go('#i/' + home.id)]] : [['Move up', () => nudge(e.id, -1)], ['Move down', () => nudge(e.id, 1)]]), ['Delete', del]]) }, icon('dots', 18));
-  const tags = open && (home || e.due || e.time) ? h('div.tags', {}, home ? h('a.proj', { href: '#i/' + home.id }, rich(home.title, true)) : null,
-    e.due ? h('button', { class: daysTo(e.due) <= 3 ? 'soon' : '', 'aria-label': 'Deadline: ' + dueText(e.due), onclick: ev => setDue(ev.currentTarget) }, (daysTo(e.due) < 0 ? 'Was due ' : 'Due ') + dueText(e.due).replace(/^(Today|Tomorrow|Yesterday)$/, s => s.toLowerCase())) : null,
-    timeName(e.time) ? h('button', { 'aria-label': 'Takes ' + timeName(e.time), onclick: ev => setTime(ev.currentTarget) }, timeName(e.time)) : null) : null;
+  const tags = (open && (home || e.due || e.time)) || (kind === 'step' && e.due) ? h('div.tags', {}, home ? h('a.proj', { href: '#i/' + home.id }, rich(home.title, true)) : null,
+    e.due ? dueButton(e.due, x => { set(e.id, { due: x }); render('mo' + e.id); }) : null,
+    check && timeName(e.time) ? h('button', { 'aria-label': 'Takes ' + timeName(e.time), onclick: ev => setTime(ev.currentTarget) }, timeName(e.time)) : null) : null;
   const text = editable(e.id, 'text', { label: 'text', multi: true, empty: 'Empty', required: 'Empty' });
   const row = h('div.ent', { class: kind === 'note' ? 'note' : check ? 'todo' + (e.done ? ' done' : '') : '', 'data-id': e.id, 'data-step': kind === 'step' ? e.item : null }, check ? done : kind === 'step' ? h('span.no', { 'aria-hidden': 'true' }) : null,
     tags ? h('div.enttext', {}, text, tags) : text,
     kind === 'note' ? h('span.when', {}, dateText(e.made ?? e.order)) : kind === 'step' ? timeTag(e.id) : null,
     h('div.tools', {}, can ? h('button.donext', { title: 'Make this a next step', 'aria-haspopup': 'menu', onclick: ev => stepMenu(ev.currentTarget, item, e.id) }, 'Do next') : null,
       home ? null : grip(e, () => row), open ? h('button.x.star', { 'data-key': 'st' + e.id, class: e.star ? 'on' : '', 'aria-pressed': String(!!e.star), title: e.star ? 'Remove priority' : 'Make it a priority', 'aria-label': 'Priority: ' + e.text, onclick: star }, icon('star', 17)) : null,
-      check ? null : h('button.x.del', { 'aria-label': 'Delete: ' + e.text, onclick: del }, icon('close', 16)), more));
+      kind !== 'note' ? null : h('button.x.del', { 'aria-label': 'Delete: ' + e.text, onclick: del }, icon('close', 16)), more));
   return row;
 }
+const finished = (key, l, item) => l.length ? h('details', { class: 'fin fin-' + key }, h('summary', {}, l.length + ' finished'), [...l].sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).map(e => entryRow(e, 'check', item))) : null;
 function urgent() {   // to-dos inside open projects that are a priority, or due within three days
   return all('entry', e => !e.done && (e.star || (e.due && daysTo(e.due) <= 3)) && alive(e.group) && R[e.group].t === 'group' && R[e.group].kind === 'check').map(e => ({ e, i: { id: R[e.group].item, ...R[R[e.group].item] } }))
     .filter(({ e, i }) => alive(i.id) && alive(i.sec) && !['done', 'paused', 'read'].includes(i.status) && (forToday(i) || (e.due && daysTo(e.due) <= 3))).sort((a, b) => (a.e.due || '9') < (b.e.due || '9') ? -1 : (a.e.due || '9') > (b.e.due || '9') ? 1 : byOrder(a.e, b.e));
@@ -840,8 +1025,8 @@ function itemView(id) {
   const group = g => { const l = entries(g.id), check = g.kind === 'check'; return h('section.grp', {},
     h('div.gh', {}, h('h2', {}, editable(g.id, 'name', { label: 'group name', required: 'Untitled', empty: 'Untitled', plain: true })), check && l.length ? h('span.n', {}, `${l.filter(e => e.done).length} of ${l.length}`) : null,
       h('button.x', { 'aria-label': 'Delete group ' + g.name, onclick: () => remove(g.id, 'Group') }, icon('close', 16))),
-    h('div.panel', {}, l.sort((a, b) => check ? !!a.done - !!b.done : 0).map(e => entryRow(e, g.kind, paper ? null : id)),
-      addLine('g' + g.id, check ? 'Add one' : 'Add a note, $maths$ works', v => { add({ t: 'entry', group: g.id, text: v }); render('g' + g.id); }))); };
+    h('div.panel', {}, l.filter(e => !check || !e.done).map(e => entryRow(e, g.kind, paper ? null : id)),
+      addLine('g' + g.id, check ? 'Add one' : 'Add a note, $maths$ works', v => { add({ t: 'entry', group: g.id, text: v }); render('g' + g.id); }), check ? finished(g.id, l.filter(e => e.done), paper ? null : id) : null)); };
   return [h('header.album', {}, h('div.pict', {}, cover(id), h('button.round.swap', { 'aria-label': 'Change cover', title: 'Change cover', 'data-key': 'art', 'aria-haspopup': 'menu', onclick: e => coverMenu(e.currentTarget, id) }, icon('art', 17))),
       h('div.meta', {}, h('a.in', { href: '#s/' + i.sec }, sec.name), h('h1', {}, editable(id, 'title', { label: 'title', required: 'Untitled', empty: 'Untitled' })),
         h('div.stands', {}, editable(id, 'stands', { label: paper ? 'reason' : 'where it stands', multi: true, empty: paper ? 'Why do you want to read this?' : 'Where does it stand? One line for future you' })),
@@ -902,12 +1087,14 @@ function settingsView() {
       line(l.style === 'glass' ? 'Background' : 'Main color', 'Where it comes from', choose('bg', 'Background', [...(THEMES[l.theme].blobs ? [['theme', 'Color set']] : []), ['cover', 'Project cover'], ['color', 'One color'], ['plain', 'None']]), l.bg === 'color' ? color('color', 'Background color', LOOK.color) : null),
       l.bg === 'plain' || l.style !== 'glass' ? null : line('Background strength', '', slide('glow', 'Background strength', 10, 200)),
       l.bg === 'plain' || l.style !== 'glass' ? null : line('Moving background', '', flip('still', 'Moving background', true)),
+      l.bg === 'plain' || l.style !== 'glass' ? null : line('How many blobs', '', choose('count', 'How many blobs', [[2, '2'], [4, '4'], [6, '6'], [9, '9']])),
       l.bg === 'plain' || l.style !== 'glass' ? null : line('Speed', '', slide('speed', 'Background speed', 25, 400)),
       line('Main buttons', 'Color of buttons like Done', l.button ? [color('button', 'Main button color', '#f6f4f8'), h('button.chip', { onclick: () => { setLook({ button: null }); render(); } }, 'Use default')] : h('button.chip', { onclick: () => { setLook({ button: '#7fe3da' }); render(); } }, 'Pick a color')),
       line('Font', '', choose('font', 'Font', [['auto', 'From style'], ['geist', 'Geist'], ['system', 'Device'], ['serif', 'Serif'], ['mono', 'Mono']])),
       line('Text size', '', slide('size', 'Text size', 80, 130)),
       line('Cover size', '', slide('covers', 'Cover size', 70, 160)),
       line('Corners', '', choose('corners', 'Corners', [['auto', 'From style'], ['square', 'Square'], ['round', 'Round']])))),
+    block('Home', 'Parts to show. You can also fold any of them on Home itself', h('div.panel.sets', {}, homeParts().map(([key, name]) => line(name, '', h('input.switch', { type: 'checkbox', role: 'switch', checked: !isHidden(key), 'aria-label': 'Show ' + name + ' on Home', onchange: e => homeSet('hide', key, !e.target.checked) }))))),
     block('App icon', 'For the taskbar, dock and home screen', h('div.panel.icons', {},
       h('div.iconrow', { role: 'group', 'aria-label': 'App icon' }, Object.entries(ICONS).map(([k, name]) => h('button.iconpick', { 'aria-pressed': String(iconName() === k), 'data-key': 'icon' + k, onclick: () => { setLook({ icon: k }); render('icon' + k); } }, h('img', { src: `icons/${k}.svg`, alt: '', width: 40, height: 40 }), h('span', {}, name)))),
       h('p.hint', {}, 'The logo and browser tab change right away. The icon on your taskbar or home screen is only read when Slate is installed. On a computer: choose an icon, uninstall Slate without deleting its data, then install it again. On an iPad or iPhone: open Slate in Safari, choose the icon there, and add it to the home screen from there. Removing the old one also removes its data on that device, so you will need your access token to set up sync again.'))),
@@ -1116,17 +1303,17 @@ function render(focus) {
   pending = false;
   const [v, id] = (location.hash || '#now').slice(1).split('/');
   const fold = d => d.className || d.querySelector('summary').textContent.replace(/\d+/g, ''), open = Object.fromEntries([...document.querySelectorAll('main details')].map(d => [fold(d), d.open]));
-  $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : v === 'settings' ? settingsView() : nowView()).flat(Infinity).filter(Boolean));
+  $('#main').replaceChildren(topbar(), ...(v === 's' ? sectionView(id) : v === 'i' ? itemView(id) : v === 'settings' ? settingsView() : v === 'week' ? weekView() : v === 'did' ? didView() : nowView()).flat(Infinity).filter(Boolean));
   if (v + id === render.last) document.querySelectorAll('main details').forEach(d => { d.open = open[fold(d)] ?? d.open; });
   render.last = v + id;
   applyLook(); drawNav(); drawGlow(); badge(); drawnOn = iso(new Date());
-  document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : v === 'settings' ? 'Settings' : 'Home') + ' | Slate';
+  document.title = (v === 's' ? R[id]?.name : v === 'i' ? R[id]?.title : v === 'settings' ? 'Settings' : v === 'week' ? 'Week' : v === 'did' ? 'What I did' : 'Home') + ' | Slate';
   if (typeof focus === 'string') document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); $('#main').scrollTop = 0; $('#main').focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('#dlg').open) palette(); return; }
   if (e.key === '/' && !/TEXTAREA|INPUT|SELECT/.test(document.activeElement.tagName) && !$('#dlg').open) { e.preventDefault(); palette(); } });
-/* Background: two blobs on random paths, new on every visit. The first heads for random points around the screen, sometimes
+/* Background: two large blobs on random paths, new on every visit. The first heads for random points around the screen, sometimes
    turning back or cutting through the middle; the second stays roughly on the other side. Paths that come too close are thrown away. */
 function blobPaths() {
   const rnd = (lo, hi) => lo + Math.random() * (hi - lo), N = 14, STEPS = 18;
@@ -1145,8 +1332,18 @@ function blobPaths() {
   }
   return best;
 }
-const blobs = matchMedia('(prefers-reduced-motion:reduce)').matches ? [] : blobPaths().map((path, k) =>
-  document.querySelectorAll('#amb i')[k].animate(path.map(([x, y]) => ({ transform: `translate(${x.toFixed(2)}vw,${y.toFixed(2)}vh)` })), { duration: 84000, iterations: Infinity }));
+/* Up to seven smaller ones wander on paths of their own. Each grows, shrinks, stretches and turns as it goes, and takes a
+   different time to come round, so the whole picture does not repeat. */
+function wanderer() {
+  const rnd = (lo, hi) => lo + Math.random() * (hi - lo), N = 11, STEPS = 12, stops = [];
+  for (let k = 0; k < N; k++) { let p, tries = 0; do p = [rnd(-48, 48), rnd(-46, 46)]; while (k && Math.hypot(p[0] - stops[k - 1][0], p[1] - stops[k - 1][1]) < 38 && ++tries < 30); stops.push([...p, rnd(.7, 1.45), rnd(.7, 1.45), rnd(-70, 70)]); }
+  const out = []; for (let k = 0; k < N; k++) for (let s = 0; s < STEPS; s++) { const t = s / STEPS, [a, b, c, d] = [-1, 0, 1, 2].map(o => stops[(k + o + N) % N]);
+    out.push(b.map((_, x) => .5 * (2 * b[x] + (c[x] - a[x]) * t + (2 * a[x] - 5 * b[x] + 4 * c[x] - d[x]) * t * t + (3 * b[x] - a[x] - 3 * c[x] + d[x]) * t * t * t))); }
+  out.push(out[0]); return out;
+}
+$('#amb').replaceChildren(...range(9).map(() => h('i')));
+const blobs = matchMedia('(prefers-reduced-motion:reduce)').matches ? [] : [...blobPaths(), ...range(7).map(wanderer)].map((path, k) =>
+  document.querySelectorAll('#amb i')[k].animate(path.map(([x, y, sx = 1, sy = 1, turn = 0]) => ({ transform: `translate(${x.toFixed(2)}vw,${y.toFixed(2)}vh) rotate(${turn.toFixed(1)}deg) scale(${sx.toFixed(3)},${sy.toFixed(3)})` })), { duration: k < 2 ? 84000 : 61000 + k * 7300, iterations: Infinity }));
 
 /* Android's share menu opens Slate with ?title=…&text=…&url=…. Turn that into a paper. */
 (function takeShared() {

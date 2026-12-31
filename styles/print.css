@@ -37,3 +37,4 @@
 }
 
 :root[data-style=print]{.daypick button,.ent.drag::after,.ent.drag::before{border-radius:0}.daypick button{background:none;box-shadow:inset 0 0 0 1px var(--rule)}.daypick button[aria-pressed=true]{background:var(--ink);color:var(--bg)}}
+:root[data-style=print]{.wcard,.wday{border-radius:0;background:none}.wcard{box-shadow:inset 0 0 0 1px var(--rule)}.wday{box-shadow:none;border-top:1px solid var(--heavy)}.wday.today{border-top-width:4px}}
