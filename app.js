@@ -472,6 +472,31 @@ function promote(id) {   // the step after this one moves up
   const q = queue(id)[0]; if (!q) return null;
   set(id, { next: q.text, time: q.time ?? null }); set(q.id, { del: true }); return q;
 }
+/* On the page all steps are one list. The first is stored on the project itself and the others as entries, so when
+   another step takes first place their contents change places. order: the ids from top to bottom, the project's own id
+   standing for its next step. Returns where the step called id is now. */
+function orderSteps(item, order, id) {
+  const k = order.indexOf(item);
+  if (k === 0) { if (id !== item) { const n = order.indexOf(id); reorder(id, n > 1 ? order[n - 1] : null, order[n + 1] ?? null); } return id; }
+  const top = order[0], q = R[top], a = k > 1 ? R[order[k - 1]].order : null, b = R[order[k + 1]]?.order ?? null;
+  const place = a == null && b == null ? q.order : a == null ? b - 1000 : b == null ? a + 1000 : (a + b) / 2;
+  const down = add({ t: 'entry', group: 'next:' + item, item, text: R[item].next, time: R[item].time ?? null, order: place });
+  set(item, { next: q.text, time: q.time ?? null }); set(top, { del: true });
+  return id === item ? down : id === top ? item : id;
+}
+function dropStep(id) {   // delete the next step: the one behind it moves up
+  const old = { next: R[id].next, time: R[id].time ?? null }; set(id, { next: '', time: null });
+  const q = promote(id); render(); toast('Step deleted', 'Undo', () => { if (q) set(q.id, { del: false }); set(id, old); render(); });
+}
+function firstStep(id) {
+  const i = R[id], e = { id, text: i.next || '' };
+  const text = h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => { if (!v && promote(id)) setTimeout(() => render(), 150); } }));
+  const more = h('button.x.more', { 'data-key': 'mo' + id, 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [['Add a link', () => linkDialog(id, 'next')], ['Move down', () => nudge(id, 1)], ['Delete', () => dropStep(id)]]) }, icon('dots', 18));
+  const row = h('div.ent.one', { 'data-id': id, 'data-step': id }, h('span.no', { 'aria-hidden': 'true' }), text,
+    i.next ? [h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done'), timeTag(id),
+      h('div.tools', {}, grip(e, () => row), h('button.x.del', { 'aria-label': 'Delete: ' + e.text, onclick: () => dropStep(id) }, icon('close', 16)), more)] : null);
+  return row;
+}
 function finish(id) {
   if (!id || !R[id].next) return;
   const old = { next: R[id].next, time: R[id].time ?? null }, log = add({ t: 'log', item: id, text: old.next });
@@ -741,6 +766,11 @@ function reorder(id, before, after) {   // place an entry between two others
 }
 let dragging = false;
 function nudge(id, d) {
+  const item = R[id].t === 'item' ? id : /^next:/.test(R[id].group) ? R[id].item : null;
+  if (item) {
+    const l = [item, ...queue(item).map(e => e.id)], k = l.indexOf(id), to = k + d; if (to < 0 || to >= l.length) return;
+    l.splice(k, 1); l.splice(to, 0, id); return render('mv' + orderSteps(item, l, id));
+  }
   const l = entries(R[id].group).filter(e => !!e.done === !!R[id].done).map(e => e.id), k = l.indexOf(id), to = k + d;
   if (to < 0 || to >= l.length) return;
   d < 0 ? reorder(id, l[to - 1], l[to]) : reorder(id, l[to], l[to + 1]); render('mv' + id);
@@ -749,7 +779,7 @@ function grip(e, rowEl) {
   return h('button.x.grip', { 'data-key': 'mv' + e.id, 'aria-label': `Move: ${e.text}. Drag, or use the up and down arrow keys`, title: 'Drag to reorder',
     onkeydown: ev => { const d = { ArrowUp: -1, ArrowDown: 1 }[ev.key]; if (d) { ev.preventDefault(); nudge(e.id, d); } },
     onpointerdown: ev => {
-      if (ev.button) return; ev.preventDefault(); const row = rowEl(), g = ev.currentTarget, near = o => row.parentElement.contains(o) && o.classList?.contains('ent') && R[o.dataset.id]?.group === R[e.id].group && o.classList.contains('done') === row.classList.contains('done');
+      if (ev.button) return; ev.preventDefault(); const row = rowEl(), g = ev.currentTarget, near = o => row.parentElement.contains(o) && o.classList?.contains('ent') && (row.dataset.step ? o.dataset.step === row.dataset.step : R[o.dataset.id]?.group === R[e.id].group) && o.classList.contains('done') === row.classList.contains('done');
       g.setPointerCapture(ev.pointerId); dragging = true; row.classList.add('drag'); let moved = false, dy = 0;
       // the held line follows the pointer. In the page itself its neighbours move around it, because moving the line would end the drag.
       const top = o => o.offsetTop, zero = () => row.getBoundingClientRect().top - dy - top(row), from = ev.clientY - row.getBoundingClientRect().top;
@@ -758,14 +788,15 @@ function grip(e, rowEl) {
       const swap = (o, put) => { const was = top(o); put(); slide(o, was); moved = true; };
       const onMove = m => {
         const z = zero(), l = [...row.parentElement.children].filter(o => o === row || near(o)), end = l[l.length - 1];
-        const at = Math.max(top(l[0]) - 8, Math.min(m.clientY - from - z, top(end) + end.offsetHeight - row.offsetHeight + 8)), mid = at + row.offsetHeight / 2;
-        for (let o; (o = row.nextElementSibling) && near(o) && mid > top(o) + o.offsetHeight / 2;) swap(o, () => row.before(o));
-        for (let o; (o = row.previousElementSibling) && near(o) && mid < top(o) + o.offsetHeight / 2;) swap(o, () => row.after(o));
+        const at = Math.max(top(l[0]) - 8, Math.min(m.clientY - from - z, top(end) + end.offsetHeight - row.offsetHeight + 8)), foot = at + row.offsetHeight;   // a neighbour gives way once the edge coming towards it passes its middle
+        for (let o; (o = row.nextElementSibling) && near(o) && foot > top(o) + o.offsetHeight / 2;) swap(o, () => row.before(o));
+        for (let o; (o = row.previousElementSibling) && near(o) && at < top(o) + o.offsetHeight / 2;) swap(o, () => row.after(o));
         dy = at - top(row); row.style.setProperty('--dy', dy + 'px');
       };
       const end = () => { g.removeEventListener('pointermove', onMove); g.removeEventListener('pointerup', end); g.removeEventListener('pointercancel', end); dragging = false; row.classList.remove('drag');
-        const p = row.previousElementSibling, n = row.nextElementSibling; if (moved) reorder(e.id, near(p || document.body) ? p.dataset.id : null, near(n || document.body) ? n.dataset.id : null); if (moved || pending) render();
-        const now = document.querySelector(`.ent[data-id="${e.id}"]`); if (now && dy && !calm) now.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); };
+        const p = row.previousElementSibling, n = row.nextElementSibling; let id = e.id;
+        if (moved && row.dataset.step) id = orderSteps(row.dataset.step, [...row.parentElement.children].map(o => o.dataset.id), id); else if (moved) reorder(e.id, near(p || document.body) ? p.dataset.id : null, near(n || document.body) ? n.dataset.id : null); if (moved || pending) render();
+        const now = document.querySelector(`.ent[data-id="${id}"]`); if (now && dy && !calm) now.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); };
       g.addEventListener('pointermove', onMove); g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
     } }, icon('grip', 16));
 }
@@ -787,7 +818,7 @@ function entryRow(e, kind, item, home) {   // home: the project it belongs to, w
     e.due ? h('button', { class: daysTo(e.due) <= 3 ? 'soon' : '', 'aria-label': 'Deadline: ' + dueText(e.due), onclick: ev => setDue(ev.currentTarget) }, (daysTo(e.due) < 0 ? 'Was due ' : 'Due ') + dueText(e.due).replace(/^(Today|Tomorrow|Yesterday)$/, s => s.toLowerCase())) : null,
     timeName(e.time) ? h('button', { 'aria-label': 'Takes ' + timeName(e.time), onclick: ev => setTime(ev.currentTarget) }, timeName(e.time)) : null) : null;
   const text = editable(e.id, 'text', { label: 'text', multi: true, empty: 'Empty', required: 'Empty' });
-  const row = h('div.ent', { class: kind === 'note' ? 'note' : check ? 'todo' + (e.done ? ' done' : '') : '', 'data-id': e.id }, check ? done : kind === 'step' ? h('span.no', { 'aria-hidden': 'true' }) : null,
+  const row = h('div.ent', { class: kind === 'note' ? 'note' : check ? 'todo' + (e.done ? ' done' : '') : '', 'data-id': e.id, 'data-step': kind === 'step' ? e.item : null }, check ? done : kind === 'step' ? h('span.no', { 'aria-hidden': 'true' }) : null,
     tags ? h('div.enttext', {}, text, tags) : text,
     kind === 'note' ? h('span.when', {}, dateText(e.made ?? e.order)) : kind === 'step' ? timeTag(e.id) : null,
     h('div.tools', {}, can ? h('button.donext', { title: 'Make this a next step', 'aria-haspopup': 'menu', onclick: ev => stepMenu(ev.currentTarget, item, e.id) }, 'Do next') : null,
@@ -817,10 +848,8 @@ function itemView(id) {
         h('div.acts', {}, link ? h('a.btn', { href: link, target: '_blank', rel: 'noopener noreferrer', class: paper ? 'main' : '' }, paper ? 'Open paper' : 'Open link') : null,
           h('button.btn', { onclick: () => setStatus(id, done ? (paper ? 'toread' : 'active') : paper ? 'read' : 'done') }, done ? null : icon('tick', 17), done ? (paper ? 'Back to reading list' : 'Make active again') : paper ? 'Mark as read' : 'Mark as finished'), statusSelect(id),
           no && !i.abstract ? h('button.btn', { disabled: asking.has(id), onclick: () => { fillPaper(id); render(); } }, asking.has(id) ? 'Getting details…' : 'Get title and abstract') : null))),
-    paper ? null : h('section.nextup', {}, h('div', {}, h('span.k', {}, 'Next step'), h('div.big', {}, editable(id, 'next', { label: 'next step', empty: 'What is the very next step?', after: v => { if (!v && promote(id)) setTimeout(() => render(), 150); } }))), i.next ? h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done') : null,
-      h('div.takes', {}, h('span', {}, 'Takes'), h('div.seg', { role: 'group', 'aria-label': 'How long will it take?' }, TIMES.map(([v, name]) => h('button', { 'data-key': 'k' + v, 'aria-pressed': String(i.time === v), onclick: () => { set(id, { time: R[id].time === v ? null : v }); render('k' + v); } }, name)))),
-      i.next || queue(id).length ? h('div.then', {}, h('span.k', {}, 'After that'), h('div.steps', {}, queue(id).map(e => entryRow(e, 'step'))),
-        addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); })) : null),
+    paper ? null : h('section.nextup', {}, h('span.k', {}, queue(id).length ? 'Next steps' : 'Next step'), h('div.steps', {}, firstStep(id), queue(id).map(e => entryRow(e, 'step'))),
+      i.next || queue(id).length ? addLine('step', queue(id).length ? 'Add another step' : 'Add the step after this one', v => { addStep(id, v); render('step'); }) : null),
     h('div.facts', {}, fact(dueName, dateField(id, dueName)),
       paper ? fact('Authors', editable(id, 'authors', { label: 'authors', empty: 'Add authors' })) : fact('Waiting on', editable(id, 'wait', { label: 'waiting on', empty: 'Nobody' })),
       fact('Link', editable(id, 'link', { label: 'link', empty: 'Paste a link', after: () => { if (paper) fillPaper(id); } })),
