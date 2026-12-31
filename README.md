@@ -26,6 +26,7 @@ With many projects running, the hard part is picking one up again after three we
 - **Next steps first.** Choose 30 minutes, 2 hours or a full day, and see every step that fits. Tick one off and the project's following step takes its place.
 - **To-dos with a priority, a deadline and a time.** Star a to-do inside any project and it shows on Home, and so does anything due within three days.
 - **Week.** Drag projects onto the days you want to work on them, and Home shows each one only then.
+- **A drawing for every day.** Each date has its own, and everything you finish inks in a piece of it in the color of its project.
 - **What I did.** Finished steps and to-dos, week by week, ready to copy into a report.
 - **A Home you can trim.** Fold any part of it, or hide it in Settings.
 - **Links** in any step or to-do. Paste an address, write `[a name](https://…)`, or use Add a link in its menu.

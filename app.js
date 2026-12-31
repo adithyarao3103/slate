@@ -325,7 +325,7 @@ function pane(drawing, [, , , deep, light], cls = '') {
     .replace(/fill="([AB])"\/?>/g, (m, c, at, all) => all.lastIndexOf('<path', at) > all.lastIndexOf('<circle', at) ? `style="fill:var(--c${c});fill-opacity:.16;stroke:var(--c${c})" stroke-width="${thumb ? 2 : .8}"/>` : `style="fill:var(--c${c})"/>`)
     .replace(/fill="([AB])" opacity/g, `style="fill:var(--c$1);fill-opacity:.2;stroke:var(--c$1)" stroke-width="${thumb ? 2 : .8}" opacity`)
     .replace(/stroke="([AB])"/g, 'style="stroke:var(--c$1)"');
-  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><radialGradient id="${k}" gradientUnits="userSpaceOnUse" cx="50" cy="112" r="112"><stop offset="0" stop-color="${light}" stop-opacity=".5"/><stop offset=".45" stop-color="${light}" stop-opacity=".17"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></radialGradient></defs><rect class="tint" width="100" height="100" fill="url(#${k})"/><g transform="translate(50 50) scale(${thumb ? .86 : .78}) translate(-50 -50)">${art}</g></svg>`;
+  s.innerHTML = `<svg viewBox="0 0 100 100" fill="none" stroke-linecap="round" stroke-linejoin="round"><defs><radialGradient id="${k}" gradientUnits="userSpaceOnUse" cx="50" cy="112" r="112"><stop offset="0" stop-color="${light}" stop-opacity=".5"/><stop offset=".45" stop-color="${light}" stop-opacity=".17"/><stop offset="1" stop-color="${light}" stop-opacity="0"/></radialGradient></defs><rect class="tint" width="100" height="100" fill="url(#${k})"/><g transform="translate(50 50) scale(${thumb ? .86 : .78}) translate(-50 -50)"><g class="spin">${art}</g></g></svg>`;
   return s;
 }
 const emblem = id => cover(id, 'th');
@@ -437,7 +437,7 @@ const THEMES = {
   signal:   { name: 'Signal', mode: 'light', blobs: ['#e30613', '#141414'], view: ['#ffffff', '#111111'] },
   page:     { name: 'Black on white', mode: 'light', blobs: ['#2a2a2a', '#8a8a8a'], view: ['#ffffff', '#000000'] },
   porcelain:{ name: 'Porcelain', mode: 'light', blobs: ['#4c5fe0', '#e07a9a'], view: ['#e6eaf1', '#232a3b'] } };
-const LOOK = { style: 'glass', theme: 'aurora', mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, count: 6, font: 'auto', size: 100, corners: 'auto', covers: 100, button: '', icon: 'pentagon', css: '' };
+const LOOK = { style: 'glass', theme: 'aurora', mode: 'dark', bg: 'cover', color: '#17606a', glow: 100, speed: 100, still: false, count: 6, clock: true, font: 'auto', size: 100, corners: 'auto', covers: 100, button: '', icon: 'pentagon', css: '' };
 const ICONS = { pentagon: 'Pentagon', blobs: 'Blobs', tick: 'Tick', tiles: 'Tiles', arcs: 'Arcs', letter: 'Letter', glass: 'Glass' };
 /* The look belongs to this device and is not synced. Earlier versions shared it inside the data as a record called "look";
    a device without its own look yet starts from that one, once. */
@@ -586,7 +586,7 @@ function firstStep(id) {
   const setDue = x => { set(id, { nextDue: x }); render('mo' + id); };
   const more = h('button.x.more', { 'data-key': 'mo' + id, 'aria-label': 'Options for: ' + e.text, 'aria-haspopup': 'menu', onclick: () => menuPop(more, [[i.nextDue ? 'Change the deadline' : 'Set a deadline', () => calendarPop(more, i.nextDue, setDue, true)], ['Add a link', () => linkDialog(id, 'next')], ['Move down', () => nudge(id, 1)], ['Delete', () => dropStep(id)]]) }, icon('dots', 18));
   const row = h('div.ent.one', { 'data-id': id, 'data-step': id }, h('span.no', { 'aria-hidden': 'true' }), i.next && i.nextDue ? h('div.enttext', {}, text, h('div.tags', {}, dueButton(i.nextDue, setDue))) : text,
-    i.next ? [h('button.btn.main', { onclick: () => finish(id) }, icon('tick', 17), 'Done'), timeTag(id),
+    i.next ? [h('button.btn.main', { onclick: () => { finish(id); const c = $('.album .cover'); if (c && !still()) redraw(c); } }, icon('tick', 17), 'Done'), timeTag(id),
       h('div.tools', {}, grip(e, () => row), more)] : null);
   return row;
 }
@@ -594,7 +594,10 @@ function finish(id) {
   if (!id || !R[id].next) return;
   const old = lead(id), log = add({ t: 'log', item: id, text: old.text });
   setLead(id, null); const q = promote(id); render();
-  if (!q) return askNext(id, 'Done. What comes next?');
+  if (!q) {   // ask once the drawing has been seen, unless you have moved on by then
+    const page = location.hash, ask = () => { if (location.hash === page && alive(id) && !R[id].next && !$('#dlg').open && !typing()) askNext(id, 'Done. What comes next?'); };
+    return still() ? ask() : void setTimeout(ask, page.startsWith('#i/') ? 900 : isHidden('day') ? 1100 : 2600);
+  }
   toast('Done. The next one is up', 'Undo', () => { set(log, { del: true }); set(q.id, { del: false }); setLead(id, old); render(); });
 }
 function timeTag(id) {   // works for a project's next step and for the steps behind it
@@ -617,11 +620,19 @@ function nearby(hex, turn) {
   const hue = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4, sat = !d ? 0 : d / (1 - Math.abs(2 * l - 1));
   return `hsl(${((hue * 60 - turn + 360) % 360).toFixed(0)} ${(sat * 100).toFixed(0)}% ${(l * 80).toFixed(0)}%)`;
 }
+/* The background follows the clock: warm at dawn, as chosen in the middle of the day, pink towards evening, blue at night. */
+const HOURS = [[0, '#16276e', .3], [5, '#16276e', .28], [7, '#ff9560', .3], [10, '#ffc27a', .1], [13, '#ffc27a', 0], [16, '#ff7a5c', .06], [18.5, '#e0457e', .3], [21, '#4a2a9a', .26], [24, '#16276e', .3]];
+function byClock(hex, now = new Date()) {
+  const rgb = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)), c = rgb(hex); if (Math.max(...c) - Math.min(...c) < 24) return hex;   // greys stay grey
+  const t = now.getHours() + now.getMinutes() / 60, k = Math.max(1, HOURS.findIndex(x => x[0] > t)), [t0, c0, s0] = HOURS[k - 1], [t1, c1, s1] = HOURS[k], u = (t - t0) / (t1 - t0), A = rgb(c0), B = rgb(c1), s = s0 + (s1 - s0) * u;
+  return '#' + c.map((v, n) => Math.round(v * (1 - s) + (A[n] + (B[n] - A[n]) * u) * s).toString(16).padStart(2, '0')).join('');
+}
 function drawGlow() {
   const id = current(), root = document.documentElement.style, page = location.hash.startsWith('#i/') && alive(location.hash.slice(3)) ? location.hash.slice(3) : id;
   const l = look(), one = l.bg === 'color' && hexOk(l.color), glow = one ? [one, '', '', one] : page ? inks(page) : INKS[7];
   const own = l.bg === 'theme' && THEMES[l.theme].blobs;
-  root.setProperty('--g1', own ? own[0] : glow[3]); root.setProperty('--g2', own ? own[1] : nearby(glow[3], one ? 28 : 62));  root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
+  const clock = l.style === 'glass' && l.clock && !one ? c => byClock(c) : c => c;
+  root.setProperty('--g1', clock(own ? own[0] : glow[3])); root.setProperty('--g2', clock(own ? own[1] : nearby(glow[3], one ? 28 : 62)));  root.setProperty('--acc', (id ? inks(id) : INKS[7])[4]);
 }
 
 // ---------- small menus and the calendar ----------
@@ -768,7 +779,7 @@ function shelf(title, list, extra, href, fold) {
 }
 /* The parts of Home can be folded or, in Settings, hidden. Like the look, this is kept per device. Project covers start
    folded, since the list of steps already shows the projects. */
-const homeParts = () => [['todo', 'To-dos'], ['rem', 'Reminders'], ...sections().map(s => ['s' + s.id, s.name, s.kind === 'project']), ['due', 'Coming up'], ['wait', 'Waiting on others'], ['quiet', 'Gone quiet']];
+const homeParts = () => [['day', 'Today’s drawing'], ['todo', 'To-dos'], ['rem', 'Reminders'], ...sections().map(s => ['s' + s.id, s.name, s.kind === 'project']), ['due', 'Coming up'], ['wait', 'Waiting on others'], ['quiet', 'Gone quiet']];
 const homeSet = (kind, key, v) => { const o = LS.get('home') || {}; LS.set('home', { ...o, [kind]: { ...o[kind], [key]: v } }); };
 const isHidden = key => !!LS.get('home')?.hide?.[key], isFolded = key => LS.get('home')?.fold?.[key] ?? !!homeParts().find(p => p[0] === key)?.[2];
 const foldButton = (key, name) => h('button.x.foldbtn', { 'data-key': 'fold' + key, 'aria-expanded': String(!isFolded(key)), 'aria-label': (isFolded(key) ? 'Unfold ' : 'Fold ') + name, title: isFolded(key) ? 'Unfold' : 'Fold', onclick: () => { homeSet('fold', key, !isFolded(key)); render('fold' + key); } }, icon(isFolded(key) ? 'down' : 'up', 17));
@@ -783,11 +794,64 @@ const block = (title, sub, ...kids) => h('section.shelf', {}, h('div.bh', {}, h(
 // ---------- what I did ----------
 const weekOf = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() - WEEK0 + 7) % 7); return d.getTime(); };
 let weeksShown = 4;
+const doneLines = () => [...all('log', l => alive(l.item)).map(l => ({ item: l.item, text: l.text, at: l.order })),
+  ...all('entry', e => e.done && e.doneAt).map(e => ({ item: alive(e.group) ? R[e.group].item : null, own: e.group === 'inbox', text: e.text, at: e.doneAt })).filter(x => x.own || (x.item && alive(x.item)))].sort((a, b) => a.at - b.at);
+
+/* Each day has its own drawing, grown from its date. It starts faint, and every step or to-do finished that day inks in
+   the next piece of it in the color of its project. All of these are 120 high and as wide as asked, and give a list of
+   strokes, in the order they get drawn. */
+const wave = (d, mid, amp) => { const w = range(3).map(k => [d.real(.006, .02) * (k + 1), d.real(0, TAU), amp / (k + 1.4)]); return x => mid + w.reduce((s, [f, p, h]) => s + h * Math.sin(f * x + p), 0); };
+const path = l => 'M' + l.map(p => p.map(f1).join(' ')).join('L'), ringAt = (x, y, q) => `M${f1(x - q)} ${f1(y)}a${f1(q)} ${f1(q)} 0 1 0 ${f1(2 * q)} 0a${f1(q)} ${f1(q)} 0 1 0 ${f1(-2 * q)} 0`;
+const BANDS = [
+  // threads between two waves
+  (d, W) => { const up = wave(d, 34, 17), low = wave(d, 86, 17), lag = d.real(20, 55) * d.pick([-1, 1]), f = d.real(.008, .02); return range(W / 5).map(k => { const x = 5 * k + 2.5; return path([[x, up(x)], [Math.max(0, Math.min(W, x + lag * Math.sin(f * x))), low(x)]]); }); },
+  // rings carried by a wave
+  (d, W) => { const y = wave(d, 60, 11), f = d.real(.012, .03), p = d.real(0, 6), step = d.real(8, 12); return range(W / step).map(k => { const x = step * (k + .5), q = 7 + 34 * Math.abs(Math.sin(f * x + p)) ** 1.4; return ringAt(x, y(x), Math.min(q, x, W - x, 58)); }); },
+  // a twisted ladder
+  (d, W) => { const f = d.real(.018, .034), n = d.int(2, 3), step = 6, y = (x, j) => 60 + 48 * Math.sin(f * x + j * TAU / n) * (.75 + .25 * Math.sin(f * x * .31)); return range(W / step).flatMap(k => { const x = k * step, x2 = Math.min(W, x + step); return [...range(n).map(j => path([[x, y(x, j)], [(x + x2) / 2, y((x + x2) / 2, j)], [x2, y(x2, j)]])), k % 2 ? path([[x, y(x, 0)], [x, y(x, 1)]]) : null].filter(Boolean); }); },
+  // a wood
+  (d, W) => { const out = []; for (let x = d.real(10, 26); x < W - 8; x += d.real(24, 52)) { const branch = (p, t, len, k) => { const q = [p[0] + len * Math.cos(t), p[1] + len * Math.sin(t)]; out.push(path([p, q])); if (k) for (const s of [-1, 1]) branch(q, t + s * d.real(.22, .5), len * d.real(.66, .82), k - 1); }; branch([x, 118], -Math.PI / 2 + d.real(-.08, .08), d.real(17, 33), d.int(3, 4)); } return out; },
+  // quarter circles on a grid
+  (d, W) => { const n = d.pick([4, 5, 6]), s = 120 / n, lean = d.real(.3, .7); return range(Math.floor(W / s)).flatMap(x => range(n).flatMap(y => { const X = x * s, Y = y * s, m = f1(s / 2); return d.next() < lean ? [`M${f1(X + s / 2)} ${f1(Y)}A${m} ${m} 0 0 1 ${f1(X)} ${f1(Y + s / 2)}`, `M${f1(X + s)} ${f1(Y + s / 2)}A${m} ${m} 0 0 0 ${f1(X + s / 2)} ${f1(Y + s)}`] : [`M${f1(X + s / 2)} ${f1(Y)}A${m} ${m} 0 0 0 ${f1(X + s)} ${f1(Y + s / 2)}`, `M${f1(X)} ${f1(Y + s / 2)}A${m} ${m} 0 0 1 ${f1(X + s / 2)} ${f1(Y + s)}`]; })); },
+  // arcs from point to point
+  (d, W) => { const step = d.real(11, 16), n = Math.floor(W / step), out = []; for (let i = 0; i < n; i++) for (const up of [0, 1]) { const far = d.int(1, 9); if (i + far > n) continue; const q = far * step / 2, x = i * step; out.push(`M${f1(x)} 60A${f1(q)} ${f1(Math.min(q, 57))} 0 0 ${up} ${f1(x + 2 * q)} 60`); } return out; },
+  // ranges of hills
+  (d, W) => { const h = [wave(d, 34, 20), wave(d, 62, 15), wave(d, 92, 11)], slant = d.real(-9, 9); return range(W / 4).flatMap(k => h.map((f, j) => { const x = 4 * k + j * 1.3, y = f(x), end = j < 2 ? h[j + 1](x) : 119; return end - y > 5 ? path([[x, y], [Math.max(0, Math.min(W, x + slant)), y + (end - y) * .82]]) : null; }).filter(Boolean)); },
+  // a row of wheels
+  (d, W) => { const n = Math.max(2, Math.round(W / 112)), gap = W / n; return range(n).flatMap(j => { const P = d.int(5, 13); let q; do q = d.int(2, P - 1); while (common(P, q) > 1); const c = d.real(.5, 1.4), size = 56 / (P - q + c * q), l = range(q * 44 + 1).map(k => { const t = TAU * k / 44, u = (P - q) / q * t; return [gap * (j + .5) + size * ((P - q) * Math.cos(t) + c * q * Math.cos(u)), 60 + size * ((P - q) * Math.sin(t) - c * q * Math.sin(u))]; }); return range(Math.ceil((l.length - 1) / 11)).map(k => path(l.slice(k * 11, k * 11 + 12))); }); }];
+function dayArt(day, lines, W, fresh) {   // fresh: { from, ago }, the strokes that are being drawn right now
+  const d = dice('day ' + day), strokes = BANDS[Math.floor(d.next() * BANDS.length)](d, W), reach = k => k >= 9 ? strokes.length : Math.round(strokes.length * (1 - .7 ** k));
+  const from = fresh ? reach(fresh.from) : 0, count = fresh ? Math.max(1, reach(lines.length) - from) : 1; let k = 0;
+  const s = h('span.dayart', { 'aria-hidden': 'true' });
+  s.innerHTML = `<svg viewBox="-2 -2 ${W + 4} 124" fill="none" stroke-linecap="round" stroke-linejoin="round">` + strokes.map((p, n) => {
+    while (k < lines.length && n >= reach(k + 1)) k++;
+    if (k >= lines.length) return `<path d="${p}"/>`;
+    const c = lines[k].item ? inks(lines[k].item) : null, now = fresh && n >= from;
+    return (now ? `<path d="${p}"/>` : '') + `<path class="on${now ? ' now' : ''}" pathLength="1" d="${p}" style="${c ? `--l:${c[4]};--d:${c[3]};` : ''}${now ? `animation-delay:${Math.round((n - from) / count * 1300 + 450 - fresh.ago)}ms` : ''}"/>`; }).join('') + '</svg>';
+  return s;
+}
+let drawnDay = { day: '', n: 0, from: 0, at: 0 };
+function dayBanner() {
+  const day = iso(new Date()), start = midnight(new Date()).getTime(), l = doneLines().filter(x => x.at >= start), n = l.length;
+  if (drawnDay.day !== day || n < drawnDay.n) drawnDay = { day, n, from: n, at: 0 }; else if (n > drawnDay.n) drawnDay = { day, n, from: Date.now() - drawnDay.at < 2300 ? drawnDay.from : drawnDay.n, at: Date.now() };
+  const ago = Date.now() - drawnDay.at;
+  return h('figure.day', {}, dayArt(day, l, innerWidth < 840 ? 460 : 1000, ago < 2300 ? { from: drawnDay.from, ago } : null),
+    h('figcaption', {}, n ? h('a', { href: '#did' }, n === 1 ? '1 thing finished today' : n + ' things finished today') : 'Today’s drawing. Everything you finish inks in a piece of it.'));
+}
+/* A finished step: its cover draws itself once more, then goes up into the drawing of the day. */
+const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches || styleNow() === 'eink';
+const redraw = el => { el.querySelectorAll('svg :is(path,circle,polygon,polyline)').forEach(p => p.setAttribute('pathLength', '1')); el.classList.add('drawing'); };
+function flyUp(el) {   // el: the cover, before the page changes
+  if (!el || still()) return; const b = el.getBoundingClientRect(); if (!b.width) return;
+  const c = el.cloneNode(true); c.classList.add('flying'); Object.assign(c.style, { left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px' }); redraw(c); document.body.append(c);
+  setTimeout(() => { const t = $('.day .dayart')?.getBoundingClientRect(), seen = t && t.bottom > 0, x = seen ? t.left + t.width * (1 - .7 ** drawnDay.n) - b.left - b.width / 2 : 0, y = seen ? t.top + t.height / 2 - b.top - b.height / 2 : -24;
+    c.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${x * .55}px,${y * .75}px) scale(1.25)`, opacity: 1, offset: .55 }, { transform: `translate(${x}px,${y}px) scale(.2)`, opacity: 0 }], { duration: 750, easing: 'ease-in-out' }).onfinish = () => c.remove(); }, 520);
+  setTimeout(() => c.remove(), 2500);
+}
 function didWeeks() {   // [{ start, groups: [[title, id, [{ text, at }]]] }], the newest week first
-  const lines = [...all('log', l => alive(l.item)).map(l => ({ item: l.item, text: l.text, at: l.order })),
-    ...all('entry', e => e.done && e.doneAt).map(e => ({ item: alive(e.group) ? R[e.group].item : null, own: e.group === 'inbox', text: e.text, at: e.doneAt })).filter(x => x.own || (x.item && alive(x.item)))];
+  const lines = doneLines();
   const weeks = new Map();
-  for (const x of lines.sort((a, b) => a.at - b.at)) { const w = weekOf(x.at), k = x.item || ''; if (!weeks.has(w)) weeks.set(w, new Map()); const g = weeks.get(w); if (!g.has(k)) g.set(k, []); g.get(k).push(x); }
+  for (const x of lines) { const w = weekOf(x.at), k = x.item || ''; if (!weeks.has(w)) weeks.set(w, new Map()); const g = weeks.get(w); if (!g.has(k)) g.set(k, []); g.get(k).push(x); }
   return [...weeks].sort((a, b) => b[0] - a[0]).map(([start, g]) => ({ start, groups: [...g].sort((a, b) => !a[0] - !b[0] || b[1].length - a[1].length).map(([id, l]) => [id ? R[id].title : 'Other to-dos', id, l]) }));
 }
 function weekName(start) {
@@ -806,6 +870,7 @@ function didView() {
   return [h('div.head', {}, h('h1', {}, 'What I did'), shown.length > 1 ? h('button.btn', { onclick: () => copyText(didText(shown)) }, `Copy all ${shown.length} weeks`) : null),
     !weeks.length ? h('p.empty-note', {}, 'Finished steps and to-dos are listed here week by week, ready to copy for a meeting or a report. Tick something off and it shows up.') : null,
     shown.map(w => { const [name, range] = weekName(w.start); return h('section.shelf.did', {}, h('div.bh', {}, h('h2', {}, name), range ? h('span', {}, range) : null, h('button.btn', { 'aria-label': 'Copy ' + name, onclick: () => copyText(didText([w])) }, 'Copy')),
+      h('div.dayrow7', {}, [...new Set(w.groups.flatMap(g => g[2]).map(x => iso(new Date(x.at))))].sort().map(d => { const l = w.groups.flatMap(g => g[2]).filter(x => iso(new Date(x.at)) === d).sort((a, b) => a.at - b.at); return h('figure.day.mini7', {}, dayArt(d, l, 300), h('figcaption', {}, asDate(d).toLocaleDateString(undefined, { weekday: 'long' }))); })),
       h('div.didlist', {}, w.groups.map(([title, id, l]) => h('div.didone', {}, h('h3', {}, id ? h('a', { href: '#i/' + id }, rich(title, true)) : title),
         h('ul', {}, l.map(x => h('li', {}, h('span', {}, rich(x.text)), h('time', {}, new Date(x.at).toLocaleDateString(undefined, { weekday: 'short' }))))))))); }),
     weeks.length > shown.length ? h('button.btn.older', { 'data-key': 'older', onclick: () => { weeksShown += 8; render('older'); } }, 'Show earlier weeks') : null];
@@ -867,7 +932,7 @@ function nowView() {
   const waiting = list.filter(i => i.wait), stale = list.filter(i => !i.wait && Date.now() - (i.touched || 0) > 21 * DAY).sort((a, b) => a.touched - b.touched);
   const time = h('div.seg', { role: 'group', 'aria-label': 'How long do you have?' }, [[30, '30 min'], [120, '2 hours'], [480, 'Full day'], [ANY, 'Any time']].map(([v, name]) => h('button', { 'aria-pressed': String(have === v), 'data-key': 't' + v, onclick: () => { have = v; LS.set('time', v); render('t' + v); } }, name)));
   const ready = list.filter(i => i.next && !i.wait), none = list.filter(i => !i.next && !i.wait).sort((a, b) => (b.touched || 0) - (a.touched || 0));
-  const line = i => { const after = queue(i.id).length, tick = h('input', { type: 'checkbox', 'data-key': 'fin' + i.id, 'aria-label': 'Done: ' + plain(i.next), onchange: () => finish(i.id) });
+  const line = i => { const after = queue(i.id).length, tick = h('input', { type: 'checkbox', 'data-key': 'fin' + i.id, 'aria-label': 'Done: ' + plain(i.next), onchange: () => { flyUp(tick.closest('.job').querySelector('.cover')); finish(i.id); } });
     return h('li.job', { style: `--light:${inks(i.id)[4]};--deep:${inks(i.id)[3]}` }, tick, h('a.jobpic', { href: '#i/' + i.id, tabindex: -1, 'aria-hidden': 'true' }, cover(i.id, 'th')),
       h('div.jobtext', {}, h('div.what', {}, rich(i.next).filter(Boolean).map(p => p.nodeName === 'A' ? p : h('a', { href: '#i/' + i.id }, p))), h('p.from', {}, h('a', { href: '#i/' + i.id }, rich(i.title, true)), after ? h('span.more-steps', {}, after === 1 ? '1 step after this' : after + ' steps after this') : null)),
       h('div.jobside', {}, i.nextDue && nearest(i) === i.nextDue ? h('span', { class: daysTo(i.nextDue) <= 3 ? 'soon' : '' }, dueWords(i.nextDue)) : showDue(i) ? dueTag(i) : null, timeTag(i.id))); };
@@ -882,7 +947,7 @@ function nowView() {
   const quiet = l => h('ul.rows', {}, l.map(i => row(i, 'Last touched ' + ago(i.touched), [
     h('button.btn', { 'aria-label': 'Continue ' + i.title, onclick: () => { set(i.id, {}); render(); } }, 'Continue'),
     h('button.btn', { 'aria-label': 'Set aside ' + i.title, onclick: () => { set(i.id, { status: 'paused' }, false); render(); toast('Set aside', 'Undo', () => { set(i.id, { status: 'active' }, false); render(); }); } }, 'Set aside')])));
-  return [h('div.head.home', {}, h('h1', {}, new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })), h('span.sub', {}, 'I have'), time),
+  return [isHidden('day') ? null : dayBanner(), h('div.head.home', {}, h('h1', {}, new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })), h('span.sub', {}, 'I have'), time),
     h('div.first', { class: isHidden('todo') && isHidden('rem') ? 'solo' : '' }, hero, h('div.sidecol', {}, isHidden('todo') ? null : h('section.panel.todos', { class: isFolded('todo') ? 'shut' : '' }, h('div.gh', {}, h('h2', {}, 'To-dos'), left ? h('span.n', {}, left + ' left') : null, foldButton('todo', 'To-dos')), isFolded('todo') ? null : [h('div.scroll', {}, jobs.filter(x => !x.e.done && suits(x.e)).map(({ e, i }) => entryRow(e, 'check', null, i))),
       tooLong ? h('button.longer', { onclick: () => { have = ANY; LS.set('time', ANY); render('t' + ANY); } }, tooLong === 1 ? '1 more needs longer' : tooLong + ' more need longer') : null,
       addLine('inbox', 'Add a to-do', v => { add({ t: 'entry', group: 'inbox', text: v }); render('inbox'); }), finished('inbox', inbox.filter(e => e.done))]), isHidden('rem') ? null : repeatPanel())),
@@ -1087,6 +1152,7 @@ function settingsView() {
       line(l.style === 'glass' ? 'Background' : 'Main color', 'Where it comes from', choose('bg', 'Background', [...(THEMES[l.theme].blobs ? [['theme', 'Color set']] : []), ['cover', 'Project cover'], ['color', 'One color'], ['plain', 'None']]), l.bg === 'color' ? color('color', 'Background color', LOOK.color) : null),
       l.bg === 'plain' || l.style !== 'glass' ? null : line('Background strength', '', slide('glow', 'Background strength', 10, 200)),
       l.bg === 'plain' || l.style !== 'glass' ? null : line('Moving background', '', flip('still', 'Moving background', true)),
+      l.bg === 'plain' || l.bg === 'color' || l.style !== 'glass' ? null : line('Follow the time of day', 'Warm in the morning, blue at night', flip('clock', 'Follow the time of day')),
       l.bg === 'plain' || l.style !== 'glass' ? null : line('How many blobs', '', choose('count', 'How many blobs', [[2, '2'], [4, '4'], [6, '6'], [9, '9']])),
       l.bg === 'plain' || l.style !== 'glass' ? null : line('Speed', '', slide('speed', 'Background speed', 25, 400)),
       line('Main buttons', 'Color of buttons like Done', l.button ? [color('button', 'Main button color', '#f6f4f8'), h('button.chip', { onclick: () => { setLook({ button: null }); render(); } }, 'Use default')] : h('button.chip', { onclick: () => { setLook({ button: '#7fe3da' }); render(); } }, 'Pick a color')),
@@ -1365,3 +1431,4 @@ render();
 $('#main').focus({ preventScroll: true });   // so arrow keys and space scroll the page straight away
 idle();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+setInterval(() => { if (!document.hidden) drawGlow(); }, 600000);   // the background follows the clock
